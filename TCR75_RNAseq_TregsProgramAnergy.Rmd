@@ -222,27 +222,27 @@ if (!dir.exists(output_dir)) {
 
 ```{r import_data, eval=TRUE}
 # import files
-countsCSV <- "counts.csv"
+countsCSV <- "TregsProgramTeconvAnergy_ReadCounts.csv"
 countsCSV <- paste(raw_dir, countsCSV, sep = "/")
 raw_counts <- read.csv(countsCSV, header = TRUE, sep = ",")
 
-metadataCSV <- "metadata_copy.csv"
+metadataCSV <- "TregsProgramTconvAnergy_Metadata.csv"
 metadataCSV <- paste(raw_dir, metadataCSV, sep = "/")
 meta <- read.csv(metadataCSV, header = TRUE, sep = ",")
 
-countsCSV_noNaive <- "counts_HTx.csv"
+countsCSV_noNaive <- "TregsProgramTconvAnergy_ReadCounts_HTx.csv"
 countsCSV_noNaive <- paste(raw_dir, countsCSV_noNaive, sep = "/")
 raw_counts_noNaive <- read.csv(countsCSV_noNaive, header = TRUE, sep = ",")
 
-metadataCSV_noNaive <- "metadata_HTx.csv"
+metadataCSV_noNaive <- "TregsProgramTconvAnergy_Metadata_HTx.csv"
 metadataCSV_noNaive <- paste(raw_dir, metadataCSV_noNaive, sep = "/")
 meta_noNaive <- read.csv(metadataCSV_noNaive, header = TRUE, sep = ",")
 
-# countsCSV_rejTolTregDepl <- "counts_rejTolTregDepl.csv"
+# countsCSV_rejTolTregDepl <- "TregsProgramTconvAnergy_ReadCounts_rejTolTregDepl.csv"
 # countsCSV_rejTolTregDepl <- paste(raw_dir, countsCSV_rejTolTregDepl, sep = "/")
 # raw_counts_rejTolTregDepl <- read.csv(countsCSV_rejTolTregDepl, header = TRUE, sep = ",")
 #
-# metadataCSV_rejTolTregDepl <- "metadata_rejTolTregDepl.csv"
+# metadataCSV_rejTolTregDepl <- "TregsProgramTconvAnergy_Metadata_rejTolTregDepl.csv"
 # metadataCSV_rejTolTregDepl <- paste(raw_dir, metadataCSV_rejTolTregDepl, sep = "/")
 # meta_rejTolTregDepl <- read.csv(metadataCSV_rejTolTregDepl, header = TRUE, sep = ",")
 
