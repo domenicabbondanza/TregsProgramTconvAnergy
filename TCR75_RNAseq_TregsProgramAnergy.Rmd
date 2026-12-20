@@ -1,0 +1,2693 @@
+---
+title: "Tregs Program and Maintain Anergy in Allospecific Tconvs - TCR75 cell RNAseq - Domenic mods"
+author: "Alexandra Cassano & Domenic Abbondanza"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    df_print: tibble
+    highlight: tango
+    theme: united
+    toc: yes
+    toc_float:
+        collapsed: true
+  pdf_document:
+    number_sections: yes
+    keep_tex: yes
+bibliography: references.bib
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Introduction
+
+-   This code should be usable to analyze your bulk RNA-seq data.
+
+-   **Please read through the document before making any changes. This is a template and will indicate where you need to make changes for your specific experiment.**
+
+-   This R markdown file is broken down into "code chunks" that can be run individually.
+
+    -   Downstream chunks rely on upstream chunks so running code out of order is not recommended.
+
+    -   In R Studio, you can run a chunk by hitting the "play button (▶️)" on the top right of the chunk.
+
+    -   You can run all upstream chunks by clicking the button that has a down arrow pointing to a green bar.
+
+-   I've tried to include handy-dandy tables throughout this template to describe the inputs you need to provide for the functions I've written.
+    The functions all also have R documentation attached to them.
+    In R studio if you put your mouse cursor on the function name and hit F1 it should pop up the help information for the function.
+    Alternatively, click on the function name and use the toolbar.
+    Click the 'Code' tab then find 'Go to Help'.
+
+## \*\* If you aren't sure what inputs you should use for a given function check out the help page. You can access this by putting you cursor within a function name and hitting F1 or going to the code menu in the toolbar and clicking "Go to Help". \*\*
+
+*Built with R version 4.3.2. Most recent template changes made on May 30, 2024*
+
+# Prepare work-space
+
+First you have to set up the "work-space" so that your computer knows what code it will need to import and where all of the raw data is.
+This will also get everything set up in the right format for downstream code.
+
+## Install Packages
+
+This segment of code should only be run if the packages are not already installed on whichever computer this is being run on.
+In order to have this chunk run, hit the run chunk button.
+If you're running chunk by chunk be sure to run this chunk the first time but do not run this code subsequent times.
+All of the functions from the `analyzeRNA` package (and all functions generally) has a help page that I've written for them.
+
+[**Do not edit this chunk (just hit the run chunk button if needed)**]{style="color: red"}
+
+```{r install_pkgs, eval=FALSE, message=FALSE}
+install.packages("BiocManager")
+install.packages("tidyverse")
+install.packages("ggplot2")
+install.packages("ggrepel")
+install.packages("stringi")
+install.packages("pheatmap")
+install.packages("stats")
+install.packages("devtools")
+install.packages("RColorBrewer")
+install.packages("ggalt")
+install.packages("ggpubr")
+install.packages("ggridges")
+install.packages("ggupset")
+install.packages("limma")
+install.packages("ggVennDiagram")
+install.packages("knitr")
+install.packages("paleteer")
+install.packages("purrr")
+install.packages("xlsx")
+install.packages("roxygen2")
+install.packages("patchwork")
+BiocManager::install("enrichplot")
+BiocManager::install("BiocGenerics")
+BiocManager::install("DESeq2")
+BiocManager::install("GO.db")
+BiocManager::install("GOstats")
+BiocManager::install("pathview")
+BiocManager::install("gage")
+BiocManager::install("uwot")
+BiocManager::install("gageData")
+BiocManager::install("GenomicRanges")
+BiocManager::install("Repitools")
+BiocManager::install("clusterProfiler")
+BiocManager::install("org.Mm.eg.db")
+BiocManager::install("DOSE")
+BiocManager::install("pathfindr.data")
+BiocManager::install("treemap")
+BiocManager::install("biomaRt", force = TRUE)
+BiocManager::install("rrvgo")
+BiocManager::install("PCAtools")
+BiocManager::install("pathfindr")
+
+pak::pak("JamesJoly/DGSEA")
+pak::pak("amcassano/RNAseqAnalysisPackage", upgrade = TRUE)
+```
+
+## Load packages
+
+Packages need to be loaded every time you run the code.
+Run this chunk every time you open a new R session.
+These will be used for data manipulation, analysis, and visualization.
+Leave this chunk as `eval=TRUE`
+
+[**Do not edit this chunk**]{style="color: red"}
+
+```{r load_pkgs, eval=TRUE, message=FALSE}
+library(devtools)
+library(roxygen2)
+library(tidyverse)
+library(utils)
+library(stringi)
+library(knitr)
+library(rmarkdown)
+library(ggplot2)
+library(ggrepel)
+library(ggalt)
+library(org.Mm.eg.db)
+library(biomaRt)
+library(DESeq2)
+library(RColorBrewer)
+library(uwot)
+library(ggVennDiagram)
+library(pheatmap)
+library(tinytex)
+library(stats)
+library(clusterProfiler)
+library(enrichplot)
+library(limma)
+library(DOSE)
+library(msigdbr)
+library(ggpubr)
+library(treemap)
+library(pathview)
+library(xlsx)
+library(patchwork)
+library(pathfindR)
+library(pathfindR.data)
+library(GSVA)
+library(GSVAdata)
+library(PCAtools)
+library(PERMANOVA)
+library(DGSEA)
+library(analyzeRNA) # arguably the most important line of code, this imports all the code I wrote
+```
+
+## Set working directory
+
+This chunk will set the 'current working directory'.
+You must change this to reflect what folder you'll be working in.
+The working directory is all where all outputs will be saved.
+All files being imported should also be in this folder.
+
+Your working directory should contain:
+
+1.  A folder called `raw_input` that has 1. CSV file containing all of the raw read counts obtained from the fastq files 2. CSV file containing the meta-data for your experiment
+2.  A folder called `gene_lists` that has CSV files with any gene sets of interest
+3.  this R markdown file
+
+[**Change the working directory variable (change what is in the quotes) You will need to use the complete path. The path should end with the name of the folder, you should omit the trailing '/'**]{style="color: red"}
+
+```{r workingdirectory, eval=TRUE}
+# set working directory
+primary_directory <- '/Users/domenicabbondanza/Library/CloudStorage/OneDrive-TheUniversityofChicago/'
+setwd(primary_directory)
+
+# this is the folder that contains your CSV files containing raw counts and your meta data CSV
+raw_dir <- paste0(primary_directory, "/raw_input")
+if (!dir.exists(raw_dir)) {
+  dir.create(raw_dir)
+}
+
+# this is the folder that contains your CSV files that are lists of MGI symbols of interest
+genelist_dir <- paste0(primary_directory, "/gene_lists")
+if (!dir.exists(genelist_dir)) {
+  dir.create(genelist_dir)
+}
+
+# this code will create an output directory for you if it doesnt exist. this is where exported analyses will be saved
+output_dir <- paste0(primary_directory, "/analysis_outputs")
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir)
+}
+```
+
+## Data import & preparation
+
+### Import CSV files
+
+-   The `raw_counts` variable is set as the csv file containing the output of feature counts after using STAR to align reads to the reference genome.
+    The csv file must be "cleaned up" by removing unneeded columns such as *Chr*, *start*, *end* prior to loading into R.
+
+-   The `meta` variable is set as the csv file containing metadata about the current experiment.
+    At a minimum, it must contain sample names and conditions/groups.
+
+    -   **The condition column must be named "Group" & the sample ID column must be named "SampleID".**
+
+    -   You can also include other information such as sac day, cell type, or anything else you might want to keep track of, let me know if you do though so I can help with some minor code adjustments.
+
+-   Samples not of interest (in a combined experiment, irrelevant groups) should be removed from both raw counts and metadata.
+
+-   The samples **must** be in the same order in the `meta` file as they are in `raw_counts`.
+
+-   Pre-filtering is applied to the raw data to remove any genes that have a total count number across samples less than the user defined minimum.
+    Additionally, genes that have a total count that is less than a user defined value, when the single max count is subtracted are removed.
+    This is done to filter out genes that have a high read count for just one sample, but are not expressed in other samples.
+    These filtering steps minimize noise and remove outliers.
+
+*Avoid using spaces, dashes, or other white space in the names of your files, use '\_' or CamelCase to separate words instead. Your file names must exactly match what you type below. Be sure to include the `.csv` file extension.*
+
+[**Change`countsCSV` and `metadataCSV` file names**]{style="color: red"}
+
+```{r import_data, eval=TRUE}
+# import files
+countsCSV <- "counts.csv"
+countsCSV <- paste(raw_dir, countsCSV, sep = "/")
+raw_counts <- read.csv(countsCSV, header = TRUE, sep = ",")
+
+metadataCSV <- "metadata_copy.csv"
+metadataCSV <- paste(raw_dir, metadataCSV, sep = "/")
+meta <- read.csv(metadataCSV, header = TRUE, sep = ",")
+
+countsCSV_noNaive <- "counts_HTx.csv"
+countsCSV_noNaive <- paste(raw_dir, countsCSV_noNaive, sep = "/")
+raw_counts_noNaive <- read.csv(countsCSV_noNaive, header = TRUE, sep = ",")
+
+metadataCSV_noNaive <- "metadata_HTx.csv"
+metadataCSV_noNaive <- paste(raw_dir, metadataCSV_noNaive, sep = "/")
+meta_noNaive <- read.csv(metadataCSV_noNaive, header = TRUE, sep = ",")
+
+# countsCSV_rejTolTregDepl <- "counts_rejTolTregDepl.csv"
+# countsCSV_rejTolTregDepl <- paste(raw_dir, countsCSV_rejTolTregDepl, sep = "/")
+# raw_counts_rejTolTregDepl <- read.csv(countsCSV_rejTolTregDepl, header = TRUE, sep = ",")
+#
+# metadataCSV_rejTolTregDepl <- "metadata_rejTolTregDepl.csv"
+# metadataCSV_rejTolTregDepl <- paste(raw_dir, metadataCSV_rejTolTregDepl, sep = "/")
+# meta_rejTolTregDepl <- read.csv(metadataCSV_rejTolTregDepl, header = TRUE, sep = ",")
+
+```
+
+### CSV Cleanup
+
+This code will accomplish a few things in order to get the files in the format needed for the rest of the code:
+
+1.  Set the row names as the GeneID in the counts file
+
+2.  Set groups as the data type `factor` :
+
+    -   Replace whats in quotes with the names of your groups (add or remove lines as necessary). The contents of the `""` must *exactly* match the group as it is written in your metadata csv file. The order they appear is the order your groups will appear in plots and legends so fill in accordingly
+
+3.  Apply pre-filtering to your data to retain only rows that have more than minimum counts across all samples.
+    The more samples you have, the higher the number should be, the fewer samples you have the lower the number should be.
+    It makes sense to set the number 300-1000.
+    This is done to filter out genes that have a high read count for just one sample, but are not expressed in other samples.
+    This minimizes noise and removes outliers.
+
+[**Change the group names and number of samples**]{style="color: red"}
+
+```{r csv_cleanup, eval=TRUE}
+# set groups as factors
+meta$Group <- factor(meta$Group,
+  levels = c(
+    "Naive",
+    "Rejecting",
+    "Tolerant",
+    "Tolerant + Treg Depletion",
+    "Listeria",
+    "Hydrodynamic_Injection"
+  )
+)
+
+# pre-filtering
+num_samples <- 25
+raw_counts <- analyzeRNA::prefilterCounts(raw_counts, num_samples, avg_count_minimum = 200, stringency = 2)
+# set the sample ID as the row name for the metadata
+rownames(meta) <- meta$SampleID
+meta <- meta %>% dplyr::select(-c(SampleID))
+
+# no naive ------------------------------------------
+num_samples_noNaive <- 19
+meta_noNaive$Group <- factor(meta_noNaive$Group,
+  levels = c(
+    "Rejecting",
+    "Tolerant",
+    "Treg_Depletion",
+    "Listeria",
+    "Hydrodynamic_Injection"
+  )
+)
+raw_counts_noNaive <- analyzeRNA::prefilterCounts(raw_counts_noNaive, num_samples_noNaive, avg_count_minimum = 200, stringency = 2)
+rownames(meta_noNaive) <- meta_noNaive$SampleID
+meta_noNaive <- meta_noNaive %>% dplyr::select(-c(SampleID))
+
+
+
+meta_rejTolTregDepl <- filter(meta, Group != "Naive") %>%
+  filter(Group != "Listeria") %>%
+  filter(Group != "Hydrodynamic_Injection")
+raw_counts_rejTolTregDepl <- dplyr::select(raw_counts, !starts_with("Listeria")) %>%
+  dplyr::select(!starts_with("Naive")) %>%
+  dplyr::select(!starts_with("Plasmid"))
+raw_counts_noNaive <- dplyr::select(raw_counts, !starts_with("Naive"))
+```
+
+## Set colors, shapes, labels for plots
+
+-   This code will set global variables for plotting such as the color palette, labels, and shapes.
+    The aesthetics dataframe is created for use in creating consistent plots throughout.
+    One of the package functions has the different options for the colors and shapes in it.
+
+-   For colors you can choose from black, blue, orange, green, purple, red, yellow, brown, white, or grey.
+    Fill the `""` with your choice, add or remove rows as necessary but make sure each row ends in a `,` except the last row.
+    If you want a solid symbol make the fill and outline the same color.
+    If you would like an open symbol set the fill as white.
+
+-   For shapes you can choose from 'circle', 'crossed circle', 'diamond', 'crossed diamond', 'square', 'crossed square', 'triangle up', 'triangle down', 'x', 'plus', 'asterik'.
+    Fill in the `""` (same concept as outline color)
+
+-   For each group/condition you have you will specify the shape of symbol as well as the outline and fill colors desired.
+    Each should be in the same order of the groups, the code below will also print out your options and the order of your groups.
+
+[**Do not edit this chunk, just run it.**]{style="color: red"}
+
+```{r global_aesthetics, eval=TRUE}
+# get the names of the groups to assign to the colors/shapes
+
+group_labels <- unique(meta$Group) %>%
+  sort() %>%
+  print()
+
+
+group_labels_noNaive <- unique(meta_noNaive$Group) %>%
+  sort() %>%
+  print()
+
+group_labels_rejTolTregDepl <- unique(meta_rejTolTregDepl$Group) %>%
+  sort() %>%
+  print()
+
+analyzeRNA::getPalettes()
+```
+
+[**Change the colors and shapes. Make sure that the number of arguments provided match the number of conditions you have. Add or remove lines from the `anno_colors` in the below format for the number of different conditions you have.**]{style="color: red"}
+
+```{r set_aesthetics, eval=TRUE}
+plot_aes <- analyzeRNA::set_aes(
+  group_labels,
+  c("crossed circle", "circle", "circle", "square", "triangle up", "diamond"),
+  c("black", "blue", "green", "orange","red", "purple"),
+  c("white", "white", "green", "orange", "red", "purple")
+)
+
+plot_aes_noNaive <- analyzeRNA::set_aes(
+  group_labels_noNaive,
+  c("circle", "circle", "square","triangle up", "diamond"),
+  c("blue", "green", "orange","red", "purple"),
+  c("white", "green", "orange","red","purple")
+)
+
+plot_aes_rejTolTregDepl <- analyzeRNA::set_aes(
+  group_labels_rejTolTregDepl,
+  c("circle", "circle", "square"),
+  c("blue", "green", "orange"),
+  c("white", "green", "orange")
+)
+
+
+# for heatmaps - be sure to change group1 group2 etc to the names of your conditions
+# make sure the order is correct
+anno_colors <- list(
+  Group = c(
+    Naive = as.character(plot_aes$outlineID[1]),
+    Rejecting = as.character(plot_aes$outlineID[2]),
+    Tolerant = as.character(plot_aes$outlineID[3]),
+    Treg_Depletion = as.character(plot_aes$outlineID[4]),
+    Listeria = as.character(plot_aes$outlineID[5]),
+    Hydrodynamic_Injection = as.character(plot_aes$outlineID[6])
+  )
+)
+
+anno_colors_noNaive <- list(
+  Group = c(
+    Rejecting = as.character(plot_aes$outlineID[2]),
+    Tolerant = as.character(plot_aes$outlineID[3]),
+    Treg_Depletion = as.character(plot_aes$outlineID[4]),
+    Listeria = as.character(plot_aes$outlineID[5]),
+    Hydrodynamic_Injection = as.character(plot_aes$outlineID[6])
+  )
+)
+
+anno_colors_rejTolTregDepl <- list(
+  Group = c(
+    Rejecting = as.character(plot_aes$outlineID[2]),
+    `Tolerant + Treg Depletion` = as.character(plot_aes$outlineID[4]),
+    Tolerant = as.character(plot_aes$outlineID[3])
+  )
+)
+
+# change the names here to match your conditions, make sure the order is correct
+naive_color <- as.character(plot_aes$outlineID[1])
+rejecting_color <- as.character(plot_aes$outlineID[2])
+tolerant_color <- as.character(plot_aes$outlineID[3])
+tregdepl_color <- as.character(plot_aes$outlineID[4])
+listeria_color <- as.character(plot_aes$outlineID[5])
+hydrodynamicinj_color <- as.character(plot_aes$outlineID[6])
+
+# change the names here to match your conditions, make sure hte order is correct
+naive_shape <- as.character(plot_aes$shapeID[1])
+rejecting_shape <- as.character(plot_aes$shapeID[2])
+tolerant_shape <- as.character(plot_aes$shapeID[3])
+tregdepl_shape <- as.character(plot_aes$shapeID[4])
+listeria_shape <- as.character(plot_aes$shapeID[5])
+hydrodynamicinj_shape <- as.character(plot_aes$shapeID[6])
+```
+
+------------------------------------------------------------------------
+
+# Getting results: DEGs and Normalized Counts
+
+Now that you've got everything set up, its time to start analysis!
+The DESeq2 package has functions to find differentially expressed genes, statistics associated with this, and normalized counts.
+
+First a DESeq data object is created using `raw_counts` and `meta`, specifying that `group` is the variable of interest in the metadata table.
+The `DESeq` function is run and from this output, normalized results (rlog transformed, and normalized counts).
+
+Differential gene expression requires pairwise comparisons, however analysis using the normalized counts (UMAP, PCA, Sample Distances) use all samples at once.
+
+## Create DESeq object and run DESeq
+
+-   This code will construct the `DESeqDataSet` which takes the raw counts and metadata as inputs.
+
+-   `design = ~Group` means that Group is your experimental variable, this variable expresses how the counts for each gene depend on the variables in metadata.
+    If the experimental design is more complex than just group (i.e. group and cell type) then you can combine variables (i.e. `~ Group + CellType`) (but lmk if this is the case as we might need to make some slight edits to the code).
+
+-   DESeq uses a generalized linear model and outputs a DEseq2 object, we will use this to get normalized counts, p-values, and log-2 fold changes.
+
+[**Only change this chunk if you need to change the experiment design**]{style="color: red"}
+
+```{r DESeq2, eval=TRUE}
+dseq <- analyzeRNA::getDESeq(raw_counts, meta, ~Group)
+dseq_noNaive <- analyzeRNA::getDESeq(raw_counts_noNaive, meta_noNaive, ~Group)
+dseq_rejTolTregDepl <- analyzeRNA::getDESeq(raw_counts_rejTolTregDepl, meta_rejTolTregDepl, ~Group)
+```
+
+## Regularized Log Transformation (rLog)
+
+-   This code will apply a regularized log transformation to the data.
+    This transforms the count data to the log2 scale in a way which minimizes differences between samples for rows with small counts, and which normalizes with respect to library size.
+
+-   The `rlogtransformation` produces a similar variance stabilizing effect as `varianceStabilizingTransformation`.
+    rlog is more robust in the case when the size factors vary widely.
+    The rlog transformation takes more time to calculate than the VST function but it is more robust.
+
+-   The transformation is useful when checking for outliers or as input for machine learning techniques such as clustering or linear discriminant analysis.
+
+-   rlog takes as input a `DESeqDataSet` and returns a `RangedSummarizedExperiment` object.
+    We will also save this same information as a data frame.
+    We need both for various parts of code below.
+
+-   `blind = FALSE` must be included in the code.
+    This determines whether to blind the transformation to the experimental design.
+    `blind=TRUE` should be used for comparing samples in an manner unbiased by prior information on samples (for QC).
+    `blind=FALSE` should be used for transforming data for downstream analysis, where the full use of the design information should be made.
+    If many of genes have large differences in counts due to the experimental design, it is important to set `blind=FALSE` for downstream analysis.
+
+[**Do not edit this chunk**]{style="color: red"}
+
+```{r rlog_normalization, eval=TRUE}
+rlog_norm <- DESeq2::rlog(dseq, blind = FALSE)
+rlog_df <- as.data.frame(SummarizedExperiment::assay(rlog_norm))
+
+rlog_norm_noNaive <- DESeq2::rlog(dseq_noNaive, blind = FALSE)
+rlog_df_noNaive <- as.data.frame(SummarizedExperiment::assay(rlog_norm_noNaive))
+
+rlog_norm_rejTolTregDepl <- DESeq2::rlog(dseq_rejTolTregDepl, blind = FALSE)
+rlog_df_rejTolTregDepl <- as.data.frame(SummarizedExperiment::assay(rlog_norm_rejTolTregDepl))
+```
+
+## Pairwise comparisons
+
+-   Multiple pairwise comparisons can be made to determine the differentially expressed genes for any 2 given groups.
+    Pairwise comparisons between 2 specified groups are saved as objects for use further on.
+
+-   You can choose to use a Log Fold Change shrinking algorithm.
+    This mitigates the effects of any single sample on the log fold change calculations, minimizing noise.
+    Add `log2FCshrink = TRUE` to the function call if you want to use this.
+    The calculation used is the "ashr" algorithm (@stephens2016.)
+
+-   **Pairwise comparison function inputs:**
+
+    -   `numerator`-\> required; string; must match exactly as it's written in the DESeq object.
+        If unsure run just the `print_group_names(dseq)` chunk of code.
+        (ex: "Tolerant", "Naive")
+
+    -   `denominator` -\> required; string; must match exactly as it's written in the DESeq object.
+        If unsure run just the `print_group_names(dseq)` chunk of code.
+        (ex: "Tolerant", "Naive")
+
+    -   `dseq_obj` -\> required; DESeqObject; This is the DESeq object we saved two chunks above.
+        Don't change the name of it unless you also changed the name in the above chunks.
+
+    -   `contrast_str` -\> optional; string; defaults to `"Group"`; This will be indicate what is the independent variable in your data.
+        If you set things up as I described above it should be Group.
+        If not, you may need to specify Condition or something else like that.
+
+    -   `tidy_result` -\> optional; boolean; defaults to `TRUE`; When set to TRUE the results will output as a nice dataframe.
+        IDK why you'd want to change that.
+        Odds are you'll leave it be
+
+    -   `log2FCshrink` -\> optional; boolean; defaults to `FALSE`; If you've got a lot of variance going on in your data you might want to set this to TRUE.
+        It will do some math to handle that.
+        I don't understand the math but feel free to look it up if you care to.
+
+[**Add the desired comparisons, change the names of the numerator and denominator and the names of the objects you're storing the results in.**]{style="color: red"}
+
+```{r print_group_names}
+analyzeRNA::print_group_names(dseq)
+```
+
+```{r degs, eval=TRUE}
+TregDepl_vs_Tolerant <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Treg_Depletion",
+  denominator = "Tolerant",
+  deseq_obj = dseq_noNaive
+)
+
+TregDepl_vs_Rejecting <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Treg_Depletion",
+  denominator = "Rejecting",
+  deseq_obj = dseq_noNaive
+)
+
+Rejecting_vs_Tolerant <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Rejecting",
+  denominator = "Tolerant",
+  deseq_obj = dseq_noNaive
+)
+Listeria_vs_Tolerant <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Listeria",
+  denominator = "Tolerant",
+  deseq_obj = dseq_noNaive
+)
+
+HI_vs_Tolerant <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Hydrodynamic_Injection",
+  denominator = "Tolerant",
+  deseq_obj = dseq_noNaive
+)
+
+Listeria_vs_Rejecting  <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Listeria",
+  denominator = "Rejecting",
+  deseq_obj = dseq_noNaive
+)
+
+Listeria_vs_HI <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Listeria",
+  denominator = "Hydrodynamic_Injection",
+  deseq_obj = dseq_noNaive
+)
+
+HI_vs_Rejecting <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Hydrodynamic_Injection",
+  denominator = "Rejecting",
+  deseq_obj = dseq_noNaive
+)
+
+# TregDepl_vs_Naive <- analyzeRNA::pairwiseDEGresults(
+#   numerator = "Treg_Depletion",
+#   denominator = "Naive",
+#   deseq_obj = dseq
+# )
+#
+# Tolerant_vs_Naive <- analyzeRNA::pairwiseDEGresults(
+#   numerator = "Tolerant",
+#   denominator = "Naive",
+#   deseq_obj = dseq
+# )
+#
+# Rejecting_vs_Naive <- analyzeRNA::pairwiseDEGresults(
+#   numerator = "Rejecting",
+#   denominator = "Naive",
+#   deseq_obj = dseq
+# )
+#
+# HI_vs_Naive <- analyzeRNA::pairwiseDEGresults(
+#   numerator = "Hydrodynamic_Injection",
+#   denominator = "Naive",
+#   deseq_obj = dseq
+# )
+#
+# Listeria_vs_Naive <- analyzeRNA::pairwiseDEGresults(
+#   numerator = "Listeria",
+#   denominator = "Naive",
+#   deseq_obj = dseq
+# )
+
+TregDepl_vs_Listeria <- analyzeRNA::pairwiseDEGresults(
+  numerator = "Treg_Depletion",
+  denominator = "Listeria",
+  deseq_obj = dseq_noNaive
+)
+```
+
+The `pairwiseDEGresults` function calls the DESeq2 package's `results` function and removes any Genes that have a p-value of 'NA'.
+According to the documentation \> "By default, independent filtering is performed to select a set of genes for multiple test correction which maximizes the number of adjusted p-values less than a given critical value alpha (by default 0.1). See the reference in this man page for details on independent filtering. The filter used for maximizing the number of rejections is the mean of normalized counts for all samples in the dataset. Several arguments from the filtered_p function of the genefilter package (used within the results function) are provided here to control the independent filtering behavior. (Note filtered_p R code is now copied into DESeq2 package to avoid gfortran requirements.) In DESeq2 version \>= 1.10, the threshold that is chosen is the lowest quantile of the filter for which the number of rejections is close to the peak of a curve fit to the number of rejections over the filter quantiles. 'Close to' is defined as within 1 residual standard deviation. The adjusted p-values for the genes which do not pass the filter threshold are set to NA. By default, results assigns a p-value of NA to genes containing count outliers, as identified using Cook's distance. See the cooksCutoff argument for control of this behavior. Cook's distances for each sample are accessible as a matrix "cooks" stored in the assays() list. This measure is useful for identifying rows where the observed counts might not fit to a Negative Binomial distribution."
+
+Therefore, we will want to remove those same genes from the `rlog_df`.
+The code below will accomplish this.
+Change the name of the object `one_vs_two` to reflect one of your pairwise comparisons.
+You only need to do this with one of your pairwise comparisons.
+The genes that will have an NA P value will be the same for all comparisons.
+
+```{r remove_NAs}
+# only run this line once, if you run it more than once you will get an error message
+rlog_df <- tibble::rownames_to_column(rlog_df, var = "GeneID")
+rlog_df_noNaive <- tibble::rownames_to_column(rlog_df_noNaive, var = "GeneID")
+rlog_df_rejTolTregDepl <- tibble::rownames_to_column(rlog_df_rejTolTregDepl, var = "GeneID")
+
+# for this line of code the only thing you need to do is change `one_vs_two` to be one of your pairwise comparisons (doesn't matter which one)
+rlog_df <- dplyr::filter(rlog_df, GeneID %in% TregDepl_vs_Tolerant$GeneID)
+# rlog_df_rejTolTregDepl <- dplyr::semi_join(rlog_df_rejTolTregDepl, rlog_df, by = "GeneID")
+rlog_df_noNaive <- dplyr::filter(rlog_df_noNaive, GeneID %in% TregDepl_vs_Tolerant$GeneID)
+rlog_df_rejTolTregDepl <- dplyr::filter(rlog_df_rejTolTregDepl, GeneID %in% TregDepl_vs_Tolerant$GeneID)
+```
+
+# Annotate Results
+
+-   The initial `raw_counts` table, and therefore all DESeq results derived from it, use the *Ensembl ID* to identify each gene.
+    However, this is not a useful identifier for most humans.
+
+-   The BiomaRt package can be used to match the *Ensembl ID* with it's corresponding *MGI Symbol*, *MGI Description*, (and optionally things like the *Entrez (NCBI) ID* ).
+
+-   The genemap can be altered to omit or include different attributes as needed.
+    The genemap is then used along with a `deseq results object` in the `annotate_biomart()` function to add these descriptors to the results.
+
+-   Any data frame that has *Ensembl ID*s in a column called `GeneID` can be used in this annotation function.
+    This is required for using the annotation
+
+## Make genemap
+
+The genemap will create a data frame that includes all of the Ensembl Gene IDs in your entire data set and their corresponding MGI symbol and description.
+
+[**Do not change (unless you want to add more things like EntrezID)**]{style="color: red"}
+
+```{r make_genemap, eval=TRUE}
+
+createGenemap <- function (allcounts, GMattributes = c("ensembl_gene_id", "mgi_symbol", 
+  "mgi_description"), bio_mart = "ENSEMBL_MART_ENSEMBL", map_genome = "mmusculus_gene_ensembl", host = "https://sep2025.archive.ensembl.org") 
+{
+  all_genes <- as.data.frame(allcounts$GeneID)
+  ensembl <- biomaRt::useMart(biomart = bio_mart, dataset = map_genome, host = host)
+  genemap <- biomaRt::getBM(attributes = GMattributes, filters = "ensembl_gene_id", 
+    values = all_genes, mart = ensembl)
+  genemap <- dplyr::distinct(genemap, genemap$ensembl_gene_id, 
+    .keep_all = TRUE)
+  return(genemap)
+}
+
+
+allgenes <- dplyr::select(rlog_df, GeneID)
+gmap <- createGenemap(allgenes,
+  GMattributes = c(
+    "ensembl_gene_id",
+    "mgi_symbol",
+    "mgi_description"
+  )
+)
+
+allgenes_noNaive <- dplyr::select(rlog_df_noNaive, GeneID)
+gmap_noNaive <- createGenemap(allgenes_noNaive,
+  GMattributes = c(
+    "ensembl_gene_id",
+    "mgi_symbol",
+    "mgi_description"
+  )
+)
+
+allgenes_rejTolTregDepl <- dplyr::select(rlog_df_rejTolTregDepl, GeneID)
+gmap_rejTolTregDepl <- createGenemap(allgenes_rejTolTregDepl,
+  GMattributes = c(
+    "ensembl_gene_id",
+    "mgi_symbol",
+    "mgi_description"
+  )
+)
+
+# gmap_entrez_rtt <- analyzeRNA::createGenemap(allgenes_rejTolTregDepl,
+#   GMattributes = c(
+#     "ensembl_gene_id",
+#     "mgi_symbol",
+#     "mgi_description",
+#     "entrezgene_id"
+#   )
+# )
+```
+
+## Annotate pairwise comparisons (DEGs)
+
+-   **annotation function inputs**
+    -   `res` -\> required; dataframe; the results data frame generated earlier, must include `GeneID` column with the ensembl ID in it (ex. `rlog_df`, `one_vs_two`)
+    -   `gm` -\> required; dataframe; the genemap generated using the above chunk
+    -   `gmattri` -\> optional; list of strings; defaults to including just MGI symbol and description; Dictates which columns from the gene map are kept after renaming and reordering. Can't include a column not present in the genemap (ex. `c("MGI_Symbol", "GeneType", "EntrezID")`)
+
+[**Add all of your pairwise comparisons, so all of your results get annotated**]{style="color: red"}
+
+```{r annotate_rlog, eval=TRUE}
+rlog_df <- analyzeRNA::annotate_biomart(rlog_df,
+                                        gmap, # dont change this
+                                        gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+rlog_df_noNaive <- analyzeRNA::annotate_biomart(rlog_df_noNaive,
+                                                gmap_noNaive, # dont change this
+                                                gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+# rlog_entrez_rejTolTregDepl <- analyzeRNA::annotate_biomart(rlog_df_rejTolTregDepl,
+#                                                            gmap_entrez_rtt,
+#                                                            gmattri = c("MGI_Symbol", "MGI_Desc", "EntrezID")
+# )
+
+rlog_df_rejTolTregDepl <- analyzeRNA::annotate_biomart(rlog_df_rejTolTregDepl,
+                                                       gmap_rejTolTregDepl, # dont change this
+                                                       gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+```
+
+```{r annotate_degs, eval=TRUE}
+
+TregDepl_vs_Tolerant <- analyzeRNA::annotate_biomart(TregDepl_vs_Tolerant,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+# TregDepl_vs_Naive <- analyzeRNA::annotate_biomart(TregDepl_vs_Naive,
+#   gmap, # dont change this
+#   gmattri = c("MGI_Symbol", "MGI_Desc")
+# )
+
+TregDepl_vs_Rejecting <- analyzeRNA::annotate_biomart(TregDepl_vs_Rejecting,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+# Tolerant_vs_Naive <- analyzeRNA::annotate_biomart(Tolerant_vs_Naive,
+#   gmap, # dont change this
+#   gmattri = c("MGI_Symbol", "MGI_Desc")
+# )
+
+# Rejecting_vs_Naive <- analyzeRNA::annotate_biomart(Rejecting_vs_Naive,
+#   gmap, # dont change this
+#   gmattri = c("MGI_Symbol", "MGI_Desc")
+# )
+
+Rejecting_vs_Tolerant <- analyzeRNA::annotate_biomart(Rejecting_vs_Tolerant,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+# HI_vs_Naive <- analyzeRNA::annotate_biomart(HI_vs_Naive,
+#   gmap, # dont change this
+#   gmattri = c("MGI_Symbol", "MGI_Desc")
+# )
+
+HI_vs_Rejecting <- analyzeRNA::annotate_biomart(HI_vs_Rejecting,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+HI_vs_Tolerant <- analyzeRNA::annotate_biomart(HI_vs_Tolerant,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+Listeria_vs_Tolerant <- analyzeRNA::annotate_biomart(Listeria_vs_Tolerant,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+Listeria_vs_HI <- analyzeRNA::annotate_biomart(Listeria_vs_HI,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+# Listeria_vs_Naive <- analyzeRNA::annotate_biomart(Listeria_vs_Naive,
+#   gmap, # dont change this
+#   gmattri = c("MGI_Symbol", "MGI_Desc")
+# )
+
+Listeria_vs_Rejecting <- analyzeRNA::annotate_biomart(Listeria_vs_Rejecting,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+TregDepl_vs_Listeria <- analyzeRNA::annotate_biomart(TregDepl_vs_Listeria,
+  gmap, # dont change this
+  gmattri = c("MGI_Symbol", "MGI_Desc")
+)
+
+```
+
+# Filter & sort significant DEGs
+
+-   The list of genes returned by the `results` function of the DESeq2 package contains all the genes above a 0.1 P-value.
+    This is very generous filtering, especially with so many genes and so many pairwise comparisons being done.
+    The results also include some genes that have uncalculated P-values or Log2 Fold Changes due to the presence of a sample that has been detected as "an extreme outlier".
+    There are also results with uncalculated adjusted P-values if there is a very low mean normalized count.
+
+-   The `signif_deg` function will filter out these genes and only keep DEGs that meet a user specified adjusted P-value threshold and log 2 fold change threshold.
+
+    -   In addition, it will add a `Change Direction` column to indicate if a gene is up-regulated or down-regulated in the experimental group compared to the baseline group (as specified when retrieving results above).
+
+    -   `Change Metric` is also added to each gene and the resultant data frame will be sorted according to this.
+        The metric is calculated as $Change\space Metric = \log_2(Fold \space Change) *-\log(adj.\space P \space value)$.
+
+-   **Filter significant DEGs function inputs**
+
+    -   `result` -\> required; the annotated results dataframe (generated above)
+
+    -   `padj_cutoff` -\> optional; number; defaults to 0.05, the cutoff for what will be considered a signifcant p value
+
+    -   `l2fc_cutoff` -\> optional; number; defaults to 0.8 (0.8 Log2 FC = \~1.74 FC)
+
+    -   `entrezid` -\> optional; boolean; defaults to `FALSE`, change to `TRUE` if EntrezID is in your annotations
+
+    -   for a gene to make it through the filter it must meet both the p value cutoff and log2 fold change cutoff
+
+[**Change threshold values (if desired), and adjust the results data frames being generated**]{style="color: red"}
+
+```{r signifDEG, eval=TRUE}
+# set thresholds for adjusted P values and log2 fold changes in determining which genes to keep as significant
+padj_threshold <- 0.05
+l2fc_threshold <- 0.6 #log2FC of 0.6 ~= 1.5 FC, 0.8 ~= 1.7 FC
+
+# create ranked and filtered list of dif expr genes
+sig_TregDepl_vs_Tolerant <- analyzeRNA::signif_deg(
+  TregDepl_vs_Tolerant,
+  padj_threshold,
+  l2fc_threshold
+)
+
+sig_TregDepl_vs_Rejecting <- analyzeRNA::signif_deg(
+  TregDepl_vs_Rejecting,
+  padj_threshold,
+  l2fc_threshold
+)
+
+# sig_TregDepl_vs_Naive <- analyzeRNA::signif_deg(
+#   TregDepl_vs_Naive,
+#   padj_threshold,
+#   l2fc_threshold
+# )
+
+sig_TregDepl_vs_Listeria <- analyzeRNA::signif_deg(
+  TregDepl_vs_Listeria,
+  padj_threshold,
+  l2fc_threshold
+)
+
+# sig_Tolerant_vs_Naive <- analyzeRNA::signif_deg(
+#   Tolerant_vs_Naive,
+#   padj_threshold,
+#   l2fc_threshold
+# )
+
+# sig_Rejecting_vs_Naive <- analyzeRNA::signif_deg(
+#   Rejecting_vs_Naive,
+#   padj_threshold,
+#   l2fc_threshold
+# )
+
+sig_Rejecting_vs_Tolerant <- analyzeRNA::signif_deg(
+  Rejecting_vs_Tolerant,
+  padj_threshold,
+  l2fc_threshold
+)
+
+# sig_HI_vs_Naive <- analyzeRNA::signif_deg(
+#   HI_vs_Naive,
+#   padj_threshold,
+#   l2fc_threshold
+# )
+
+sig_HI_vs_Rejecting <- analyzeRNA::signif_deg(
+  HI_vs_Rejecting,
+  padj_threshold,
+  l2fc_threshold
+)
+
+sig_HI_vs_Tolerant <- analyzeRNA::signif_deg(
+  HI_vs_Tolerant,
+  padj_threshold,
+  l2fc_threshold
+)
+
+sig_Listeria_vs_HI <- analyzeRNA::signif_deg(
+  Listeria_vs_HI,
+  padj_threshold,
+  l2fc_threshold
+)
+
+# sig_Listeria_vs_Naive <- analyzeRNA::signif_deg(
+#   Listeria_vs_Naive,
+#   padj_threshold,
+#   l2fc_threshold
+# )
+
+sig_Listeria_vs_Rejecting <- analyzeRNA::signif_deg(
+  Listeria_vs_Rejecting,
+  padj_threshold,
+  l2fc_threshold
+)
+
+sig_Listeria_vs_Tolerant <- analyzeRNA::signif_deg(
+  Listeria_vs_Tolerant,
+  padj_threshold,
+  l2fc_threshold
+)
+
+```
+
+This chunk will create a filtered dataframe only containing genes that reach your specified significance threshold in your specified pairwise comparisons.This will filter out genes that aren't at all different in any of the pairwise comparisons of interest.
+This removes some of the noise from genes that have reads but dont change.
+
+```{r filtered_rlogdf}
+# add any/all pairwise comparisons (not the significant version) to the end of the function call
+# sig_rlog <- analyzeRNA::rlog_filtering(
+#   p_thresh = padj_threshold,
+#   fc_thresh = l2fc_threshold,
+#   rlogdf = rlog_df,
+#   TregDepl_vs_Tolerant, TregDepl_vs_Naive, TregDepl_vs_Rejecting, TregDepl_vs_Listeria,
+#   Rejecting_vs_Tolerant, Rejecting_vs_Naive, Tolerant_vs_Naive,
+#   Listeria_vs_HI, Listeria_vs_Naive, Listeria_vs_Rejecting, Listeria_vs_Tolerant,
+#   HI_vs_Naive, HI_vs_Rejecting, HI_vs_Tolerant
+# )
+
+sig_rlog_noNaive <- analyzeRNA::rlog_filtering(
+  p_thresh = padj_threshold,
+  fc_thresh = l2fc_threshold,
+  rlogdf = rlog_df_noNaive,
+  TregDepl_vs_Tolerant, TregDepl_vs_Rejecting, TregDepl_vs_Listeria,
+  Rejecting_vs_Tolerant, Listeria_vs_Tolerant, HI_vs_Tolerant
+)
+
+# sig_rlog_rejTolTregDepl <- analyzeRNA::rlog_filtering(
+#   p_thresh = 0.083,
+#   fc_thresh = 0.8,
+#   rlogdf = rlog_df_rejTolTregDepl,
+#   TregDepl_vs_Tolerant
+# )
+
+sig_rlog_rejTolTregDepl <- analyzeRNA::rlog_filtering(
+  p_thresh = 0.05,
+  fc_thresh = .9,
+  rlogdf = rlog_df_rejTolTregDepl,
+  TregDepl_vs_Tolerant
+)
+
+
+# superfilter_sig_rlogdf <- sig_rlog_rejTolTregDepl %>%
+#   dplyr::mutate(treg_all_avg = rowMeans(across(c(TregDepl_54, TregDepl_50, TregDepl_48)))) %>%
+#   dplyr::mutate(treg_sd = apply(across(c(TregDepl_54, TregDepl_50, TregDepl_48)), 1, sd, na.rm = TRUE)) %>%
+#   dplyr::filter(abs(TregDepl_48 - treg_all_avg) <= (treg_sd * 1)) %>%
+#   dplyr::select(!last_col()) %>% dplyr::select(!last_col())
+
+# superfilter_sig_rlogdf2 <- sig_rlog_rejTolTregDepl2 %>%
+#   dplyr::mutate(treg_all_avg = rowMeans(across(c(TregDepl_54, TregDepl_50, TregDepl_48)))) %>%
+#   dplyr::mutate(treg_sd = apply(across(c(TregDepl_54, TregDepl_50, TregDepl_48)), 1, sd, na.rm = TRUE)) %>%
+#   dplyr::filter(abs(TregDepl_48 - treg_all_avg) <= (treg_sd * 1)) %>%
+#   dplyr::select(!last_col()) %>% dplyr::select(!last_col())
+
+```
+
+# Export lists of significantly DEGs
+
+The `export_genelist` function will save the output of the `signif_deg` function as a csv, exporting it to the current working directory.
+The option to export just those genes that are up-regulated, just those that are down-regulated, or all genes is included.
+You can also export a full (unfiltered) gene list if you want, but to export that do not include the direction argument.
+**Do NOT include white space in the file name**
+
+-   **Export function inputs**
+    -   `tab` -\> required; dataframe; annotated (and optionally filtered) dataframe of DEGs or rLog counts
+    -   `filename` -\> required; string; the name of the file to export to, it will be exported to your output dir set above, do not include ".csv" that will be added automatically, if you're exporting only up- or down-regulated genes that will be added to the file name automatically as well. avoid spaces or "-"
+    -   `direction` -\> optional; string; defaults to blank; must be either `"up"`, `"down"` or left blank; if exporting rlog counts leave blank
+
+[**Change the exports and the file names, feel free to export just up/down/both and not all three**]{style="color: red"}
+
+```{r exportlists, eval=TRUE}
+setwd(output_dir)
+
+analyzeRNA::export_genelist(sig_Rejecting_vs_Tolerant,
+  filename = "Rejecting_vs_Tolerant"
+)
+
+analyzeRNA::export_genelist(sig_TregDepl_vs_Rejecting,
+  filename = "TregDepl_vs_Rejecting"
+)
+
+analyzeRNA::export_genelist(sig_TregDepl_vs_Tolerant,
+  filename = paste0(output_dir, "/TregDepl_vs_Tolerant", sep= "")
+)
+
+```
+
+------------------------------------------------------------------------
+
+# Data visualizations
+
+-   For the sheer amount of data in an RNAseq experiment, one of the most useful tools is data visualizations.
+
+-   This section includes dimensionality reduction visualization techniques as well visualizations of pairwise comparisons and visualizations of expression of specific genes of interest.
+
+-   Visualizations that use all of the samples across conditions will use the rlog normalized data.
+    Visualizations showing DEGs between two conditions will use the annotated results of pairwise comparisons.
+
+## Sample to Sample Distances
+
+Plotting sample distances will illustrate the overall similarity between samples.
+This can be compared to what is expected by the experiment design.
+Rlog transformed data will be used for this to ensure that sample distance isn't overly due to certain highly expressed genes.
+
+[**Do not edit this chunk**]{style="color: red"}
+
+```{r sample_distances, eval=TRUE}
+analyzeRNA::sample_distances(rlog_norm, anno_colors, meta)
+
+analyzeRNA::sample_distances(rlog_norm_noNaive, anno_colors_noNaive, meta_noNaive)
+
+analyzeRNA::sample_distances(rlog_norm_rejTolTregDepl, anno_colors_rejTolTregDepl, meta_rejTolTregDepl)
+```
+
+## Principal Component Analysis
+
+-   Principal component analysis (PCA) will illustrate the differences between samples as a whole, reducing the number of dimensions.
+    PCA is most useful for a smaller number of samples (i.e. what we're working with in bulk RNA seq experiments, but not in single cell sequencing experiments).
+
+-   PC1 will be the x axis and differences in PC1 are responsible for the most variance in the data set.
+    The percent of variation accounted for in PC1 will be specified in the axis label.
+    PC2 is the y axis and PC2 is responsible for the second most variance.
+    The percent of variation here will also be included in the axis label.
+
+-   PCA has a few major limitations.
+
+    -   You cannot say for certain what factor or combinations of factors are contributing to the variance. However, you do get very clear insight into overall similarity and differences between samples.
+    -   Inclusion of a group of samples that are vastly different than the rest will limit the information you can glean from a PCA plot. If the difference between naive samples and any treatment condition is more significant than any other differences, then you will not be able to see other differences present. To further interrogate your samples I recommend removing samples like naive from your data set and running the PCA analysis on that. This will let you see what groupings emerge without something like naive driving \~80% of the variance.
+    -   For a PCA plot to really give good information, you would hope to see the principal components account for \~50-60% of the total variance. Ideally, PC1 would account for \~30+% of the variance.
+
+-   **PCA inputs**
+
+    -   `norm_df` -\> required; dataframe of normalized counts (ex. `rlog_df`)
+
+    -   `plot_aes` -\> required; dataframe; the plot aesthetics set above (`plot_aes`)
+
+    -   `metadat` -\> required, metadata dataframe
+
+    -   `varianceRemove` -\> defaults to 0.9 which removes lowest 90% of variables based on variance.
+        If there are \~2000 genes then removing 75% would leave the top 500 genes to make the PCA from The built in DESeq package PCA uses only the top 500 genes so keep that in mind when choosing.
+
+    -   `plot_title` -\> optional; string; defaults to `"Principal Component Analysis"`
+
+    -   `draw_polygon` -\> defaults to false, if true will draw a polygon around each groups samples
+
+    -   `draw_ellipses` -\> defaults to true, will attempt to draw an statistical ellipse around your samples
+
+    -   `pcs` -\> a list of 2 strings that are the PCs to use, defaults to `c("PC1", "PC2")`
+
+    -   `label_samples` -\> optional; boolean; defaults to `FALSE`; setting to `TRUE` will label as many points as possible without having too many overlaps.
+        useful to ID an outlier
+
+    -   other parameters for extra customization are available, check the help page
+
+[**Change the title and if you want to label the dots change it to TRUE**]{style="color: red"}
+
+```{r PCA_analysis, eval=TRUE, fig.height=3, fig.width=5}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/PCA_analyses.pdf"), width = 5, height = 3)
+
+# run the function
+# 10268 observations - run on top 15% of variance ->  1540 genes going into PCA
+analyzeRNA::pca_analysis(
+  norm_df = rlog_df,
+  plot_aes = plot_aes,
+  metadat = meta,
+  varianceRemove = 0.9,
+  draw_polygon = FALSE,
+  draw_ellipses = FALSE,
+  label_samples = FALSE,
+  point_stroke = 1.25,
+  point_size = 2.75,
+  pcs = c("PC1", "PC2")
+) + ggplot2::theme(plot.title = element_text(size = 12),
+                   plot.subtitle = element_text(size = 10),
+                   axis.text.x = ggplot2::element_text(size = 7),
+                   axis.text.y = ggplot2::element_text(size = 7),
+                   axis.title = ggplot2::element_text(size = 9.20),
+                   legend.title = ggplot2::element_text(size = 9),
+                   legend.text = ggplot2::element_text(size = 7.5))
+
+
+# # see how much variance is explained by each PC
+# p <- analyzeRNA::get_pca_obj(rlog_df, meta, 0.85)
+# PCAtools::screeplot(p)
+#
+# # see what is contributing to each PC, this is very helpful!
+# PCAtools::plotloadings(p)
+#
+
+analyzeRNA::pca_analysis(
+  norm_df = rlog_df_noNaive,
+  plot_aes = plot_aes_noNaive,
+  metadat = meta_noNaive,
+  varianceRemove = 0.9,
+  plot_subtitle = "Heart Transplanted Samples only",
+  draw_polygon = FALSE,
+  draw_ellipses = FALSE,
+  label_samples = FALSE,
+  point_stroke = 1.25,
+  point_size = 2.75,
+  pcs = c("PC1", "PC2")
+) + ggplot2::theme(plot.title = element_text(size = 12),
+                   plot.subtitle = element_text(size = 10),
+                   axis.text.x = ggplot2::element_text(size = 7),
+                   axis.text.y = ggplot2::element_text(size = 7),
+                   axis.title = ggplot2::element_text(size = 9.20),
+                   legend.title = ggplot2::element_text(size = 9),
+                   legend.text = ggplot2::element_text(size = 7.5))
+
+
+analyzeRNA::pca_analysis(
+  norm_df = rlog_df_rejTolTregDepl,
+  plot_aes = plot_aes_rejTolTregDepl,
+  metadat = meta_rejTolTregDepl,
+  varianceRemove = 0.90,
+  draw_polygon = FALSE,
+  draw_ellipses = FALSE,
+  label_samples = FALSE,
+  point_stroke = 1.25,
+  point_size = 2.75,
+  pcs = c("PC1", "PC2")
+) + ggplot2::theme(plot.title = element_text(size = 12),
+                   plot.subtitle = element_text(size = 10),
+                   axis.text.x = ggplot2::element_text(size = 7),
+                   axis.text.y = ggplot2::element_text(size = 7),
+                   axis.title = ggplot2::element_text(size = 9.20),
+                   legend.title = ggplot2::element_text(size = 9),
+                   legend.text = ggplot2::element_text(size = 7.5))
+
+
+
+# # see how much variance is explained by each PC
+# p_rtt <- analyzeRNA::get_pca_obj(rlog_df_rejTolTregDepl, meta_rejTolTregDepl, 0.85)
+# PCAtools::screeplot(p_rtt)
+#
+# # see what is contributing to each PC, this is very helpful!
+# PCAtools::plotloadings(p_rtt)
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+## Plot counts
+
+The counts for specific genes can be plotted by group using the normalized counts.
+This can be done for specific genes of interest.
+Using the `plot_genecounts` function, the data can be saved to an object for plotting.
+You can check the genemap that was generated to see if a gene is in the results.
+The mgi argument must be spelled exactly as it is in the genemap and is case sensitive.
+
+-   **plot counts inputs**
+    -   `mgi` -\> required; string; Must match exactly the way it's written in the MGI symbols. Check the genemap you created if you're unsure (ex. `"Tox"`, `"Pdcd1"`)
+    -   `norm_df` -\> required; dataframe; the annotated rlog dataframe (`rlog_df`)
+    -   `metadat` -\> required; metadata table (`meta`)
+    -   `plot_aes` -\> required; same aesthetics dataframe used elsewhere
+    -   `comparisons` -\> optional; list of lists of strings; defaults to an empty list; Add as many comparisons (lists of 2 strings) as you want plotted. The line will be plotted regardless of significance but p val will only be added if its significant. The order that you write them will be the order they're plotted in (vertically); `list(c("Tolerant", "Naive"), c("Tolerant", "Rejecting"), c("Naive", "Rejecting"))`
+    -   `label_samples` -\> optional; boolean; defaults to `FALSE`
+    -   `overlaps_allowed` -\> optional; number; defaults to `10`; This will dictate how many overlaps are tolerated when drawing the labels, make the number higher if you want to make sure more points are labeled despite being close together
+    -   `yaxistozero` -\> optional; boolean; defaults to `FALSE`; if you set to TRUE the y axis will go all the way to 0. By default it'll zoom in around the counts with some space on either side
+    -   `kw_hjust` -\> optional; number 0-1; defaults to `0.2`; dictates where the kruskal wallis stat is placed
+    -   `kw_vjust` -\> optional; number 0-1; defaults to `1`; dictates where the kruskal wallis stat is placed
+    -   `yaxis` -\> optional; string; defaults to `"rLog Normalized Reads"`; change if you want a different Y axis label
+
+[**change the mgi symbol names & add as you wish. edit the optional variables as you wish and add comparisons as desired, the below are just examples**]{style="color: red"}
+
+```{r plot_counts_single, eval=FALSE, include=FALSE}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/plot_counts.pdf"))
+
+# edit this so that its the right comparisons
+statcomps <- list(
+  c("Naive", "Tolerant"),
+  c("Naive", "Rejection"),
+  c("Tolerant", "Rejection")
+)
+
+# code for doing only one plot at a time
+analyzeRNA::plot_genecounts(
+  mgi = "Tox",
+  norm_df = rlog_df,
+  metadat = meta,
+  plot_aes = plot_aes,
+  label_samples = FALSE,
+  comparisons = statcomps,
+  yaxistozero = TRUE
+)
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+The code above will allow you to plot one MGI symbol at a time.
+If you want to create plots for many different genes at once use this chunk To do this, create a list of MGI symbols and the code will generate plots for all genes listed and run the mapping code to do all at once.
+The other arguments in the plot will be the same for all genes in the list.
+If you want to change around the stat comparisons listed for each of the plots check the chunk below this one
+
+```{r plot_counts_list, eval=FALSE, include=FALSE}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/plot_counts2.pdf"))
+
+# edit this so that its the right comparisons
+statcomps <- list(
+  c("Treg_Depletion", "Tolerant")
+)
+
+# Create a list of MGI symbols that you want to create plots for.
+# This must be spelled the exact way that it is in the genemap.Consult that if unsure.
+# This list can be as long as you want
+genes_to_plot <- list("Icos", "Prdm1", "Bcl2", "Il2rg", "Ahr", "Ifngr1")
+
+# do not edit this code **UNLESS** you have changed the name of/are using a different rlog_df, meta, plot_aes, or statcomps or want to edit the variables otheriwse
+map_genecounts <- function(i) {
+  analyzeRNA::plot_genecounts(
+    mgi = i,
+    norm_df = rlog_df_rejTolTregDepl,
+    metadat = meta_rejTolTregDepl,
+    plot_aes = plot_aes_rejTolTregDepl,
+    comparisons = statcomps,
+    yaxistozero = FALSE,
+    label_samples = FALSE,
+    pval_format = "p.signif"
+  )
+}
+
+# if you run the entire chunk with the first and last lines the plots will output to a pdf, otherwise they'll output in R
+purrr::map(genes_to_plot, map_genecounts)
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+## Volcano Plot
+
+-   A volcano plot will show all of the genes in the pairwise comparison results
+
+    -   the X axis on the volcano plot is the Log2 Fold Change for each gene
+    -   the Y axis is the -Log10 Adjusted P value for each gene
+    -   a horizontal and vertical line will be added to the plot to indicate the threshold for significance for fold change and p value respectively
+
+-   the plot will label significant genes with their MGI symbol (not all genes may be labeled if there are too many to plot without crowding the plot)
+
+-   **function inputs**
+
+    -   `deg_df` -\> required; dataframe; results data frame for pairwise comparison, this should be annotated already, use the full data frame, **not** the one that has been filtered for significant genes already
+    -   `plotTitle` -\> required; string; the subtitle will be condition 1 vs condition 2 automatically, I recommend titling something along the lines of `"Differentially Expressed Genes"`
+    -   `cond1` -\> required; string; The first condition (numerator) in the results data frame. Must be typed how it was above (ex. `"Tolerant"`)
+    -   `cond2` -\> required; string; The second condition (denominator) in the results data frame (ex. `"Naive"`)
+    -   `l2fc_cutoff` -\> optional; number; defaults to `1`; where the cutoff lines will be drawn & which points will be colored (all genes are plotted)
+    -   `pval_cutoff` -\> optional; number; defaults to `0.01`; where the cutoff lines will be drawn and which points will be colored
+    -   `dircolors` -\> optional; list of 3 color strings; defaults to red, blue, and gray; The colors for upregulated in condition 1, downregulated in condition 1 and not significant. I recommend leaving the third as `"gray70"` or gray with any number 70-90. You can copy paste the exact color id from your plot aes dataframe if you want it to match. (ex. `c("green", "red", "gray70")`)
+    -   `dirshapes` -\> optional; list of 3 numbers; defaults to all circles; The shapes for up in condition 1, down in condition 1 and not significant. (ex. `c(18, 18, 19)`)
+
+```{r volcano_plots, eval=FALSE, include=FALSE}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/volcano_plots.pdf"))
+
+analyzeRNA::volcano_plot(
+  deg_df = TregDepl_vs_Tolerant,
+  plotTitle = "Differentially Expressed Genes",
+  cond1 = "Tolerant + Treg Depletion",
+  cond2 = "Tolerant",
+  dircolors = c(tregdepl_color, tolerant_color, "gray70"),
+  overlaps = 20,
+  dirshapes = c(22, 21, 20)
+)
+
+a <- analyzeRNA::volcano_plot(
+  deg_df = Rejecting_vs_Tolerant,
+  plotTitle = "Differentially Expressed Genes",
+  cond1 = "Rejecting",
+  cond2 = "Tolerant",
+  dircolors = c(rejecting_color, tolerant_color, "gray70"),
+  overlaps = 40, dirshapes = c(21, 21, 20)
+)
+
+a + theme(axis.title = element_text(size = 10)) + theme(legend.text = element_text(size=10))
+
+analyzeRNA::volcano_plot(
+  deg_df = TregDepl_vs_Rejecting,
+  plotTitle = "Differentially Expressed Genes",
+  cond1 = "Tolerant + Treg Depletion",
+  cond2 = "Rejecting",
+  dircolors = c(tregdepl_color, rejecting_color, "gray70"),
+)
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+## Compare two sets of DEGs from two different pairwise comparisons
+
+Say that you want to compare the DEGs from two different pairwise comparisons - here you can plot Log2 Change vs Log2 Fold Change
+
+```{r comparative_volcano, eval=FALSE, include=FALSE, fig.height= 6, fig.width=9}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/comp_volcanoplot.pdf"), width = 9, height = 6.25)
+
+analyzeRNA::comp_volcano(
+  deg_df1 = TregDepl_vs_Tolerant,
+  deg_df2 = Rejecting_vs_Tolerant,
+  plotTitle = "Shared Differentially Expressed Genes",
+  conditions = c("Tolerant + Treg Depletion", "Tolerant", "Rejecting", "Tolerant"),
+  l2fc_cutoff = 0.8,
+  pval_cutoff = 0.01,
+  overlaps = 0, boxlabels = F
+)  + ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5, 
+        size = 14, face = "bold"), plot.subtitle = ggplot2::element_text(hjust = 0.5, 
+        size = 12, face = "italic"), axis.title = ggplot2::element_text(size = 11), legend.title = ggplot2::element_text(size = 10), 
+      legend.text = ggplot2::element_text(size = 8),  legend.position = "right")
+
+analyzeRNA::comp_volcano(
+  deg_df1 = TregDepl_vs_Tolerant,
+  deg_df2 = Rejecting_vs_Tolerant,
+  plotTitle = "Shared Differentially Expressed Genes",
+  conditions = c("Tolerant + Treg Depletion", "Tolerant", "Rejecting", "Tolerant"),
+  l2fc_cutoff = 0.8,
+  pval_cutoff = 0.01,
+  overlaps = 40, boxlabels = F
+)  + ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5, 
+        size = 14, face = "bold"), plot.subtitle = ggplot2::element_text(hjust = 0.5, 
+        size = 12, face = "italic"), axis.title = ggplot2::element_text(size = 11), legend.title = ggplot2::element_text(size = 10), 
+      legend.text = ggplot2::element_text(size = 8),  legend.position = "right")
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+## Venn Diagrams
+
+Here you can create venn diagrams showing the \# of DEGs that are changed in multiple pairwise comparisons.
+Likely, you want to have the same denominator in all the pairwise comparisons but technically it works regardless.
+This should use signifianct dataframes.
+You will need to input a list of the MGI symbols in each signifianct dataframe and assign it a name (see examples below).
+Important to note: the shared DEGs are those that are found in both dataframes, not necessarily those that go in the same direction.
+For that, use the code above, or check the dataframe exported.
+You can also create a dataframe with the genes found in the intersections.
+
+```{r twoway_venn_diagrams}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/venndiagrams.pdf"))
+
+# First you'll create a list of the comparisons that you want in your venn diagram
+# the list has to be a named list to associate the name of the comparison with the list of genes you're inputing
+# you will be taking the MGI symbol from your filtered list of significant genes in a pairwise comparsion
+# twoway_venn_inputs <- list(
+#   "Treg Depletion vs Tolerant" = sig_TregDepl_vs_Tolerant$MGI_Symbol,
+#   "Hydrodynamic Injection vs Tolerant" = sig_HI_vs_Tolerant$MGI_Symbol
+# )
+# 
+# # if you want the circle edges to be color coded you can also create a list with colors below
+# twoway_venn_colors <- c(tregdepl_color, hydrodynamicinj_color)
+# 
+# analyzeRNA::plot_venndiagram(
+#   degs_list = twoway_venn_inputs,
+#   plt_title = "# DEGs shared vs. Tolerant",
+#   edgecolor = twoway_venn_colors
+# ) 
+
+ggVennDiagram::ggVennDiagram(
+  x = list(
+    "Treg Depl." = sig_TregDepl_vs_Tolerant$MGI_Symbol,
+    "Plasmid Inj." = sig_HI_vs_Tolerant$MGI_Symbol,
+    "Listeria Inf." = sig_Listeria_vs_Tolerant$MGI_Symbol
+  ),
+  category.names = c("Treg Depl.", "Plasmid Inj.", "Listeria Inf."),
+  set_color = c("Treg Depl." = "#ed9a00", "Plasmid Inj." = "#a300de", "Listeria Inf." = "#d50000"),
+  lty = 1, 
+  edge_size = 1.25, set_size = 4.25, show_intersect = FALSE, 
+  label_size = 4, label = "count", label_alpha = 0.4) + 
+  ggplot2::scale_fill_gradient(low = "#FFFFFF", high = "azure3") + 
+  ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.2)) + 
+  # ggplot2::scale_color_manual(values = c("Treg Depl." = "#ed9a00", "Plasmid Inj." = "#a300de", "Listeria Inf." = "#d50000")) + 
+  ggplot2::labs(title = "# Significantly Differentially \nExpressed Genes vs. Tolerant") + ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5, size = 14))
+
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+## Gene Ontology Based Analysis
+
+[The code here was adapted from this page.](https://hbctraining.github.io/DGE_workshop/lessons/09_functional_analysis.html)
+
+Some info on GO terms generally: [GO Terms Overview website](https://geneontology.org/docs/ontology-documentation/ "Click for background info on GO terms generally"){.uri}
+
+GO terms are organized into "Biological Processes" (BP), "Molecular Functions" (MF), and "Cellular Components" (CC).
+You can do GSEA analysis on just one of these or a combination of them.
+
+These analyses will use pairwise comparison results, not the rlog normalized counts.
+
+Over expression or over representation analysis is slightly different from gene set enrichment analysis.
+OE analysis id's individual genes that are significantly up or down in one condition compared to another.
+GSEA id's groups of genes that are enriched in one condition vs another.
+GSEA is generally more powerful but both can be useful
+
+### Over-representation Analysis
+
+For OE/OR analysis, if you use GO (gene ontology) database you're good to go with the ensembl id (gene id column).
+If you want to use the KEGG database you need to include the EntrezID in your genemap and your annotations.
+KEGG ORA takes the same inputs as GO ORA except it does not include the `ontol` argument.
+
+-   **overrepresentation inputs**
+    -   `deg_df` -\> required; dataframe; annotated **unfiltered** pairwise comparisons
+    -   `pval_cutoff` -\> optional; number; defaults to `0.05`
+    -   `l2fc_cutoff` -\> optional defaults to `0.5`
+    -   `ontol` -\> optional; string; defaults to `"ALL"`; one of `"ALL"`, `"BP"`, `"CC"`, or `"MF"` these mean including all ontologies, just biological processes, cell components, or molecular functions
+
+### Gene Set Enrichment Analysis (GSEA)
+
+GO and KEGG GSEA functions take the same inputs except that KEGG doesnt include the `ontol` argument.
+If you're using KEGG GSEA your annotated dataframe must include EntrezID
+
+-   **GSEA inputs**
+    -   `degs` -\> required; dataframe; annotated **unfiltered** pairwise comparisons
+    -   `ontol` -\> optional; string; defaults to `"ALL"`; one of `"ALL"`, `"BP"`, `"CC"`, or `"MF"` these mean including all ontologies, just biological processes, cell components, or molecular functions
+
+```{r gsea_ora, eval=TRUE}
+
+goGSEA <- function (degs, ontol = "ALL", pval_cutoff = 0.05, minGSS = 15, maxGSS = 500) {
+  FCs <- analyzeRNA::getFoldChanges(degs)
+  gsea <- clusterProfiler::gseGO(geneList = FCs, ont = ontol,
+                                 keyType = "ENSEMBL", minGSSize = minGSS, maxGSSize = maxGSS,
+                                 pvalueCutoff = pval_cutoff, verbose = F, OrgDb = "org.Mm.eg.db",
+                                 pAdjustMethod = "fdr")
+  return(gsea)
+}
+
+# 
+# goORA <- function (deg_df, pval_cutoff = 0.05, l2fc_cutoff = 0.5, ontol = "ALL") {
+#   deg_df <- tibble::rownames_to_column(deg_df, var = "GeneID")
+#   deg_df <- dplyr::distinct(deg_df, GeneID, .keep_all = TRUE)
+#   allGenes <- deg_df$GeneID
+#   sigDEGs <- dplyr::filter(deg_df, Adj_P_Value <= pval_cutoff)
+#   sigDEGs <- dplyr::filter(sigDEGs, abs(Log2FoldChange) >=
+#                              l2fc_cutoff)
+#   sigGenes <- sigDEGs$GeneID
+#   OE_GO <- clusterProfiler::enrichGO(gene = sigGenes, universe = allGenes,
+#                                      keyType = "ENSEMBL", OrgDb = "org.Mm.eg.db", ont = ontol,
+#                                      pAdjustMethod = "BH", readable = TRUE, pool = TRUE)
+#   return(OE_GO)
+# }
+
+# 
+# tregdepl_vs_tolerant_GSEA <- goGSEA(degs = TregDepl_vs_Tolerant, pval_cutoff = 0.001, ontol = "BP",
+#                                     minGSS = 15, maxGSS = 600)
+
+tregdepl_vs_tolerant_GSEA_all <- goGSEA(degs = TregDepl_vs_Tolerant, pval_cutoff = 0.01,
+                                    minGSS = 15, maxGSS = 600, ontol = "ALL")
+# tregdepl_vs_tolerant_ORA <- analyzeRNA::go_ORA(deg_df = TregDepl_vs_Tolerant, ontol = "ALL")
+tregdepl_vs_tolerant_FC <- analyzeRNA::getFoldChanges(TregDepl_vs_Tolerant)
+tregdepl_vs_tolerant_sigFC <- analyzeRNA::getFoldChanges(sig_TregDepl_vs_Tolerant)
+
+# if you want to export the results
+# tregdepl_vs_tolerant_GSEAresults <- tregdepl_vs_tolerant_GSEA@result
+all_tregdepl_vs_tolerant_GSEAresults <- tregdepl_vs_tolerant_GSEA_all@result
+# all_tregdepl_vs_tolerant_ORAresults <- tregdepl_vs_tolerant_ORA_all@result
+# tregdepl_vs_tolerant_ORAresults <- tregdepl_vs_tolerant_ORA@result
+
+
+setwd(output_dir)
+analyzeRNA::export_genelist(all_tregdepl_vs_tolerant_GSEAresults, "TregDepl_vs_Tolerant_GSEA_results")
+# analyzeRNA::export_genelist(all_tregdepl_vs_tolerant_ORAresults, "TregDepl_vs_Tolerant_ORAresults")
+
+```
+
+### GSEA/ORA
+
+There are many different ways to plot the results of GSEA and ORA.
+Most work for both ORA and GSEA but some are only good for GSEA.
+Play around with it to see how you think its best to show your data.
+
+#### Dot plots
+
+The dot plot shows the number of genes associated with the first 50 terms (size) and the p-adjusted values for these terms (color).
+This plot displays the top 50 genes by gene ratio (\# genes related to GO term / total number of sig genes), not p-adjusted value.
+
+```{r gsea_dotplots, eval=TRUE, fig.height=5, fig.width=6.5}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_dot_plot.pdf"), height = 5, width = 6.5)
+
+makeGSEplot(
+  GSE_obj = tregdepl_vs_tolerant_GSEA_all,
+  plot_title = "Treg Depletion vs. Tolerant GSEA",
+  plot_type = "dot",
+  categories_to_show = 25, # defaults to 30
+  label_length = 50, # defaults to 75
+  fontsize = 9, legend_loc = "right"
+) # defaults to 9
+
+# 
+# makeGSEplot(
+#   GSE_obj = tregdepl_vs_tolerant_GSEA_all,
+#   plot_title = "Treg Depletion vs. Tolerant GSEA",
+#   plot_type = "dot",
+#   categories_to_show = 25, # defaults to 30
+#   label_length = 50, # defaults to 75
+#   fontsize = 9, legend_loc = "right"
+# ) # defaults to 9
+# 
+
+
+
+
+grDevices::dev.off()
+
+```
+
+#### Ridge plots
+
+ridge plots are a lot like dot plots but will show the enrichment distribution rather than the gene ratio.
+I personally think that this is a more useful plot than the dot plot.
+
+```{r gsea_ridgeplots, eval=FALSE, fig.height=5, fig.width=6, include=FALSE}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_ridge_plots.pdf"))
+
+makeGSEplot(
+  GSE_obj = tregdepl_vs_tolerant_GSEA,
+  plot_title = "1 vs 2 GSEA",
+  plot_type = "ridge"
+)
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+#### Cluster Plot
+
+```{r gsea_clusterplots, eval=FALSE, include=FALSE}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_cluster_plots.pdf"))
+
+analyzeRNA::makeGSEplot(
+  GSE_obj = tregdepl_vs_tolerant_GSEA,
+  plot_title = "1 vs 2 GSEA",
+  plot_type = "cluster", categories_to_show = 20
+)
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+#### Heat plot
+
+```{r gsea_heatplots, eval=FALSE, fig.height=5, fig.width=12, include=FALSE}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_heat_plots.pdf"), width = 50)
+
+analyzeRNA::makeGSEplot(
+  GSE_obj = tregdepl_vs_tolerant_GSEA,
+  plot_title = "1 vs 2 GSEA",
+  plot_type = "heat", categories_to_show = 15
+)
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+#### Upset plot
+
+```{r gsea_upsetplots, eval=FALSE, include=FALSE, fig.width= 8, fig.height=8}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_upset_plots.pdf"))
+
+analyzeRNA::makeGSEplot(
+  GSE_obj = tregdepl_vs_tolerant_GSEA,
+  plot_title = "1 vs 2 GSEA",
+  plot_type = "upset"
+)
+
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+#### Tree plot
+
+```{r gsea_treeplots, eval=FALSE, include=FALSE, fig.height=7, fig.width=9}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_tree_plots.pdf"), height = 12)
+
+analyzeRNA::makeGSEplot(
+  GSE_obj = tregdepl_vs_tolerant_GSEA,
+  plot_title = "1 vs 2 GSEA",
+  plot_type = "tree", fontsize = 7, label_length = 25, categories_to_show = 25
+)
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+#### Traditional plot
+
+```{r gsea_tradplots, eval=FALSE, include=FALSE, fig.height=3.15, fig.width=4.5}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_trad_plots.pdf"), height = 3.15, width = 4.5)
+
+# analyzeRNA::makeGSEplot(
+#   GSE_obj = tregdepl_vs_tolerant_GSEA,
+#   plot_title = "Treg Depl. vs Tolerance GSEA",
+#   plot_type = "traditional",
+#   categories_to_show = 5, fontsize = 6
+# )
+tregdepl_vs_tolerant_GSEAresults %>% tibble::remove_rownames() %>% slice(10) %>% print()
+
+enrichplot::gseaplot2(tregdepl_vs_tolerant_GSEA,
+                      geneSetID = 10, color = "green4",
+                      base_size = 8, title = "Cell Division \nTreg Depletion vs. Tolerance",
+                      pvalue_table = F)
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+#### Category net plot
+
+```{r category_netplot, eval=FALSE, include=FALSE}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_category_plots.pdf"))
+
+analyzeRNA::categorynetplot(
+  go_obj = tregdepl_vs_tolerant_GSEA,
+  deg_df = TregDepl_vs_Tolerant,
+  pval_cutoff = 0.001, # defaults to 0.05
+  l2fc_cutoff = 1.2, # defaults to 0.5
+  categories_to_show = 15, # defaults to 30
+  shape = "mds"
+) # defaults to "circle"
+
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+### KEGG Analysis
+
+All of the above analysis uses the Gene Ontology annotations.
+You can also perform similar analyses with KEGG pathways.
+Gene Ontology (GO) pathways are split into three groups, biological processes (BP), molecular functions (MF), and cellular components (CC).
+KEGG pathways are more focused on gene groups that have been associated with diseases.
+For KEGG analyses you will need a dataframe that has EntrezID as a column.
+If you don't already, go back up and create a second genemap & set of annotated dataframes that include EntrezID.
+You should also make significant DEG dataframes but set `entrezeid = TRUE` in the `signif_deg` function.
+
+```{r kegg}
+# remember! you must use the dataframes with the EntrezID here (and not for anythin else)
+```
+
+### Revigo
+
+From <https://revigo.irb.hr/> - this code will help you see what similar pathways are represented in your GSEA data Often, the first however many pathways that are enriched in you GSE analysis will be similar.
+This can make it hard ot see the overarching pattern.
+The tree map and the cluster map are very helpful for this but this code also will help.
+
+```{r revigo, eval=FALSE, include=FALSE}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/GSEA_revigo_plots.pdf"))
+
+analyzeRNA::revigoPlot(
+  gsea_obj = tregdepl_vs_tolerant_GSEA_all,
+  ontol = "BP", # one of "BP", "MF" or "CC"
+  plotkind = "tree", # one of "tree", "scatter", or "heat"
+  scoretype = "nes", # one of "pvalue", "qvalue", or "nes"
+  plttitle = "REVIGO plot",
+  sim_threshold = 0.7 # similarity threshold, for large change to 0.9, for small change to 0.5
+)
+
+similarity <- rrvgo::calculateSimMatrix(x = all_tregdepl_vs_tolerant_GSEAresults$ID,
+                                        orgdb = "org.Mm.eg.db",
+                                        ont = "BP", method = "Resnik")
+pathwayscore <- setNames(all_tregdepl_vs_tolerant_GSEAresults$NES, all_tregdepl_vs_tolerant_GSEAresults$ID)
+reduced <- rrvgo::reduceSimMatrix(simMatrix = similarity,
+                                  scores = pathwayscore, threshold = 0.7, orgdb = "org.Mm.eg.db")
+reduced <- reduced %>% filter(score > 0)
+
+treemap(dtf = reduced, index = c("parentTerm", "term"), vSize = "score",
+        title = "REVIGO",
+        palette = paletteer::paletteer_d("MoMAColors::Warhol"),
+        lowerbound.cex.labels = 0, fontcolor.labels = c("#FFFFFFDD",
+                                                        "#00000080"),
+        border.col = "#00000080", position.legend = "none",
+        bg.labels = "#c5c5c5a6")
+
+if (plotkind == "tree") {
+    plt <- treemap::treemap(dtf = reduced, index = c("parentTerm",
+      "term"), vSize = "score", title = plttitle, palette = paletteer::paletteer_d("MoMAColors::Warhol"),
+      lowerbound.cex.labels = 0, fontcolor.labels = c("#FFFFFFDD",
+        "#00000080"), border.col = "#00000080", position.legend = "none",
+      bg.labels = "#c5c5c5a6")
+  }
+  if (plotkind == "scatter") {
+    plt <- rrvgo::scatterPlot(similarity, reduced)
+  }
+  if (plotkind == "heat") {
+    plt <- rrvgo::heatmapPlot(similarity, reduced)
+
+
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+```{r Hallmark, fig.height=5, fig.width=8}
+library(fgsea)
+hallmark <- msigdbr::msigdbr(species = "Mus musculus", collection = "H")
+mt2g <- hallmark[, c("gs_name", "gene_symbol")]
+hallmark_pathways <- split(hallmark$gene_symbol, hallmark$gs_name)
+
+
+# sig_entrez_rtt <- dplyr::select(sig_rlog_entrez_RTT, EntrezID) %>% na.omit
+# sig_rlog_entrez_RTT1 <- dplyr::semi_join(sig_rlog_entrez_RTT, sig_entrez_rtt, by = "EntrezID")
+# treg_vs_tol_entrez <- dplyr::right_join(TregDepl_vs_Tolerant,
+#                                         dplyr::select(
+#                                           dplyr::filter(rlog_entrez_rejTolTregDepl,!is.na(EntrezID)),
+#                                           c(MGI_Symbol, EntrezID)),
+#                                         by = "MGI_Symbol")
+tt <- TregDepl_vs_Tolerant %>% dplyr::filter(!is.na(MGI_Symbol)) %>% dplyr::filter(MGI_Symbol != "")
+ranked_tregTol <- tt$Log2FoldChange
+names(ranked_tregTol) <- tt$MGI_Symbol
+ranked_tregTol <- sort(ranked_tregTol, decreasing = TRUE)
+
+hallmark_gsea <- fgsea(pathways = hallmark_pathways,
+                       stats = ranked_tregTol,
+                       minSize = 15, maxSize = 500, nPerm = 10000) %>%
+  dplyr::arrange(desc(NES))
+
+sig_hallmark <- hallmark_gsea %>%
+  dplyr::filter(padj <= 0.05) %>%
+  dplyr::arrange(desc(NES)) %>%
+  dplyr::slice(-7) %>% 
+  dplyr::slice(-4)
+
+
+
+
+plotenrich <- function (pathway, stats, gseaParam = 1, ticksSize = 0.2) {
+  pd <- plotEnrichmentData(pathway = pathway, stats = stats,
+                           gseaParam = gseaParam)
+  with(pd, ggplot(data = curve) + geom_line(aes(x = rank,
+                                                y = ES), color = "green4", size = 1.3) + geom_segment(data = ticks,
+                                                                                         mapping = aes(x = rank, y = -spreadES/16, xend = rank,
+                                                                                                       yend = spreadES/16), linewidth = ticksSize) + geom_hline(yintercept = posES,
+                                                                                                                                                                colour = "red", linetype = "dashed") + geom_hline(yintercept = negES,
+                                                                                                                                                                                                                  colour = "red", linetype = "dashed") + geom_hline(yintercept = 0,
+                                                                                                                                                                                                                                                                    colour = "black") + theme(panel.background = element_blank(),
+                                                                                                                                                                                                                                                                                              panel.grid.major = element_line(color = "grey92")) +
+         labs(x = "rank", y = "enrichment score"))
+}
+grDevices::pdf(file = paste0(output_dir, "/hallmark_il2.pdf"), width = 6, height = 4)
+
+# clusterProfiler::dotplot(hallmark_gsea)
+
+plotenrich(hallmark_pathways[["HALLMARK_IL2_STAT5_SIGNALING"]], ranked_tregTol) +
+  analyzeRNA::global_theme() +
+  ggplot2::ggtitle("HALLMARK_IL2_STAT5_SIGNALING \nTreg Depletion vs. Tolerant")
+
+# plotenrich(hallmark_pathways[["HALLMARK_G2M_CHECKPOINT"]], ranked_tregTol) +
+#   analyzeRNA::global_theme() +
+#   ggplot2::ggtitle("HALLMARK_G2M_CHECKPOINT \nTreg Depletion vs. Tolerant")
+#
+# plotenrich(hallmark_pathways[["HALLMARK_MITOTIC_SPINDLE"]], ranked_tregTol) +
+#   analyzeRNA::global_theme() +
+#   ggplot2::ggtitle("HALLMARK_MITOTIC_SPINDLE \nTreg Depletion vs. Tolerant")
+
+grDevices::dev.off()
+
+allograft_rejection <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_ALLOGRAFT_REJECTION"]])
+ifng_response <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_INTERFERON_GAMMA_RESPONSE"]])
+il2stat5 <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_IL2_STAT5_SIGNALING"]])
+tnf_nfkb <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_TNFA_SIGNALING_VIA_NFKB"]])
+fatty_acid <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_FATTY_ACID_METABOLISM"]])
+e2f <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_E2F_TARGETS"]])
+p53 <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_P53_PATHWAY"]])
+hypoxia <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_HYPOXIA"]])
+mitotic_spindle <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_MITOTIC_SPINDLE"]])
+g2m <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_G2M_CHECKPOINT"]])
+spermatogenesis <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_SPERMATOGENESIS"]])
+uv <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_UV_RESPONSE_UP"]])
+bileacid <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_BILE_ACID_METABOLISM"]])
+glycolysis <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_GLYCOLYSIS"]])
+inflam <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_INFLAMMATORY_RESPONSE"]])
+complement <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_COMPLEMENT"]])
+il6 <- data.frame(MGI_Symbol = hallmark_pathways[["HALLMARK_IL6_JAK_STAT3_SIGNALING"]])
+hallmark_padjs <- hallmark_gsea %>% column_to_rownames(var = "pathway") %>% dplyr::select(padj)
+
+grDevices::pdf(file = paste0(output_dir, "/notsig_hallmark_heatmaps.pdf"), width = 8, height = 5)
+
+ggplot(sig_hallmark, aes(x = reorder(pathway, NES), y = NES)) + 
+  geom_col(aes(fill = NES > 0)) + 
+  coord_flip() +
+  scale_fill_manual(values = c("TRUE" = "red3", "FALSE" = "blue2"), 
+                    name = "Enrichment", 
+                    labels = c("Downregulated", "Upregulated")) +
+  labs(x = "Hallmark Pathway", 
+       y = "Normalized Enrichment Score (NES)",
+       title = "Significantly Enriched Hallmark Pathways\n Tolerant + Treg Depletion vs Tolerant") +
+ analyzeRNA::global_theme()
+
+# 
+# heatmapFromDF(paste(
+#   "HALLMARK_COMPLEMENT",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_COMPLEMENT", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = complement,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+# 
+# heatmapFromDF(paste(
+#   "HALLMARK_INFLAMMATORY_RESPONSE",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_INFLAMMATORY_RESPONSE", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = inflam,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+# 
+# 
+# heatmapFromDF(paste(
+#   "HALLMARK_ALLOGRAFT_REJECTION",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_ALLOGRAFT_REJECTION", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = allograft_rejection,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+# 
+# heatmapFromDF(paste(
+#   "HALLMARK_INTERFERON_GAMMA_RESPONSE",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_INTERFERON_GAMMA_RESPONSE", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = ifng_response,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+# 
+# heatmapFromDF(paste(
+#   "HALLMARK_GLYCOLYSIS",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_GLYCOLYSIS", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = glycolysis,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+# 
+# heatmapFromDF(paste(
+#   "HALLMARK_BILE_ACID_METABOLISM",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_BILE_ACID_METABOLISM", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = bileacid,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+# 
+# heatmapFromDF(paste(
+#  "HALLMARK_FATTY_ACID_METABOLISM",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_FATTY_ACID_METABOLISM", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = fatty_acid,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+# 
+# grDevices::dev.off()
+# 
+# grDevices::pdf(file = paste0(output_dir, "/sig_hallmark_heatmaps.pdf"), width = 5, height = 6)
+
+# heatmapFromDF(paste(
+#  "HALLMARK_UV_RESPONSE_UP",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_UV_RESPONSE_UP", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = uv,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+
+# heatmapFromDF(paste(
+#  "HALLMARK_SPERMATOGENESIS",
+#   paste("Adj. P value:", round(hallmark_padjs["HALLMARK_SPERMATOGENESIS", "padj"], 3)),
+#   sep = "\n"),
+#               genelist = spermatogenesis,
+#               counts_df = sig_rlog_rejTolTregDepl,
+#               met = meta_rejTolTregDepl,
+#               annocolors = anno_colors_rejTolTregDepl,
+#               gaps = c(4, 7),
+#               height = 6, colorscale = c("blue3", "white", "red2"))
+# 
+
+heatmapFromDF(paste(
+ "HALLMARK_IL2_STAT5_SIGNALING",
+  paste("Adj. P value:", round(hallmark_padjs["HALLMARK_IL2_STAT5_SIGNALING", "padj"], 3)),
+  sep = "\n"),
+              genelist = il2stat5,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "HALLMARK_G2M_CHECKPOINT",
+  "Adj. P value < 0.0001",
+  sep = "\n"),
+              genelist = g2m,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "HALLMARK_MITOTIC_SPINDLE",
+  "Adj. P value < 0.0001",
+  sep = "\n"),
+              genelist = mitotic_spindle,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "HALLMARK_HYPOXIA",
+  paste("Adj. P value:", round(hallmark_padjs["HALLMARK_HYPOXIA", "padj"],3)),
+  sep = "\n"),
+              genelist = hypoxia,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "HALLMARK_P53_PATHWAY",
+  paste("Adj. P value:", round(hallmark_padjs["HALLMARK_P53_PATHWAY", "padj"], 3)),
+  sep = "\n"),
+              genelist = p53,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "HALLMARK_E2F_TARGETS",
+ "Adj. P value < 0.0001",
+  sep = "\n"),
+              genelist = e2f,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "HALLMARK_TNFA_SIGNALING_VIA_NFKB",
+  "Adj. P value < 0.0001",
+  sep = "\n"),
+              genelist = tnf_nfkb,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+
+grDevices::dev.off()
+
+
+
+
+msigds <- msigdbr(species = "Mus musculus", db_species = "MM", collection = "M5", subcollection = "GO:BP")
+
+pathways_bp <- split(x = msigds$gene_symbol, f = msigds$gs_name)
+toltreg <- dplyr::filter(TregDepl_vs_Tolerant, MGI_Symbol != "")
+toltreg_ranks <- toltreg$stat
+names(toltreg_ranks) <- toltreg$MGI_Symbol
+toltreg_ranks <- na.omit(toltreg_ranks)
+toltreg_ranks <- sort(toltreg_ranks, decreasing = TRUE)
+
+bpgsea <- fgsea(pathways = pathways_bp,
+                stats = toltreg_ranks)
+
+sigbpgsea <- bpgsea %>% filter(padj <= 0.05)
+
+bp_collapse <- collapsePathways(fgseaRes = sigbpgsea,
+                                pathways = pathways_bp, 
+                                stats = toltreg_ranks, pval.threshold = 0.05)
+collapsed_gseares <- bpgsea[pathway %in% bp_collapse$mainPathways]
+filt_collapse <- collapsed_gseares %>% dplyr::slice(c(2:3, 10, 15, 18, 19,23, 26, 30:33))
+sig_filt <- sigbpgsea %>%  dplyr::slice(c(2, 7, 14, 17, 19, 33, 35, 56, 73:75))
+grDevices::pdf(file = paste0(output_dir, "/gobp.pdf"), width = 9, height = 5)
+
+
+
+ggplot(dplyr::filter(sig_filt, NES > 0), aes(x = reorder(pathway, NES), y = NES)) + 
+  geom_col(aes(fill = NES > 0)) + 
+  coord_flip() +
+  scale_fill_manual(values = c("TRUE" = "#2F1818", "FALSE" = "blue2")) +
+  labs(x = "GO Pathway (Biological Processes)", 
+       y = "Normalized Enrichment Score (NES)",
+       title = "Significantly Upregulated GO Pathways\n Tolerant + Treg Depletion vs Tolerant") +
+ analyzeRNA::global_theme()
+grDevices::dev.off()
+
+```
+```{r TFT, fig.height=5, fig.width=8}
+library(fgsea)
+TFT <- msigdbr::msigdbr(species = "Mus musculus", collection = "C3")
+mt2g <- TFT[, c("gs_name", "gene_symbol")]
+TFT_pathways <- split(TFT$gene_symbol, TFT$gs_name)
+
+
+# sig_entrez_rtt <- dplyr::select(sig_rlog_entrez_RTT, EntrezID) %>% na.omit
+# sig_rlog_entrez_RTT1 <- dplyr::semi_join(sig_rlog_entrez_RTT, sig_entrez_rtt, by = "EntrezID")
+# treg_vs_tol_entrez <- dplyr::right_join(TregDepl_vs_Tolerant,
+#                                         dplyr::select(
+#                                           dplyr::filter(rlog_entrez_rejTolTregDepl,!is.na(EntrezID)),
+#                                           c(MGI_Symbol, EntrezID)),
+#                                         by = "MGI_Symbol")
+tt <- TregDepl_vs_Tolerant %>% dplyr::filter(!is.na(MGI_Symbol)) %>% dplyr::filter(MGI_Symbol != "")
+ranked_tregTol <- tt$Log2FoldChange
+names(ranked_tregTol) <- tt$MGI_Symbol
+ranked_tregTol <- sort(ranked_tregTol, decreasing = TRUE)
+
+TFT_gsea <- fgsea(pathways = TFT_pathways,
+                       stats = ranked_tregTol,
+                       minSize = 15, maxSize = 500, nPerm = 10000) %>%
+  dplyr::arrange(desc(NES))
+
+sig_TFT <- TFT_gsea %>%
+  dplyr::filter(padj <= 0.05) %>%
+  dplyr::arrange(desc(NES)) %>%
+  dplyr::slice(-7) %>% 
+  dplyr::slice(-4)
+
+
+sig_TFT_currated <- sig_TFT %>%
+  filter(!grepl("MIR", pathway))
+# 
+# 
+# 
+# 
+# plotenrich <- function (pathway, stats, gseaParam = 1, ticksSize = 0.2) {
+#   pd <- plotEnrichmentData(pathway = pathway, stats = stats,
+#                            gseaParam = gseaParam)
+#   with(pd, ggplot(data = curve) + geom_line(aes(x = rank,
+#                                                 y = ES), color = "green4", size = 1.3) + geom_segment(data = ticks,
+#                                                                                          mapping = aes(x = rank, y = -spreadES/16, xend = rank,
+#                                                                                                        yend = spreadES/16), linewidth = ticksSize) + geom_hline(yintercept = posES,
+#                                                                                                                                                                 colour = "red", linetype = "dashed") + geom_hline(yintercept = negES,
+#                                                                                                                                                                                                                   colour = "red", linetype = "dashed") + geom_hline(yintercept = 0,
+#                                                                                                                                                                                                                                                                     colour = "black") + theme(panel.background = element_blank(),
+#                                                                                                                                                                                                                                                                                               panel.grid.major = element_line(color = "grey92")) +
+#          labs(x = "rank", y = "enrichment score"))
+# }
+# grDevices::pdf(file = paste0(output_dir, "/hallmark_il2.pdf"), width = 6, height = 4)
+# 
+# # clusterProfiler::dotplot(hallmark_gsea)
+# 
+# plotenrich(hallmark_pathways[["HALLMARK_IL2_STAT5_SIGNALING"]], ranked_tregTol) +
+#   analyzeRNA::global_theme() +
+#   ggplot2::ggtitle("HALLMARK_IL2_STAT5_SIGNALING \nTreg Depletion vs. Tolerant")
+# 
+# # plotenrich(hallmark_pathways[["HALLMARK_G2M_CHECKPOINT"]], ranked_tregTol) +
+# #   analyzeRNA::global_theme() +
+# #   ggplot2::ggtitle("HALLMARK_G2M_CHECKPOINT \nTreg Depletion vs. Tolerant")
+# #
+# # plotenrich(hallmark_pathways[["HALLMARK_MITOTIC_SPINDLE"]], ranked_tregTol) +
+# #   analyzeRNA::global_theme() +
+# #   ggplot2::ggtitle("HALLMARK_MITOTIC_SPINDLE \nTreg Depletion vs. Tolerant")
+
+grDevices::dev.off()
+
+HSD17B8_TARGET_GENES <- data.frame(MGI_Symbol = TFT_pathways[["HSD17B8_TARGET_GENES"]])
+E2F_Q4 <- data.frame(MGI_Symbol = TFT_pathways[["E2F_Q4"]])
+E2F1DP1_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F1DP1_01"]])
+E2F1DP2_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F1DP2_01"]])
+E2F4DP2_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F4DP2_01"]])
+E2F_02 <- data.frame(MGI_Symbol = TFT_pathways[["E2F_02"]])
+E2F1_Q6 <- data.frame(MGI_Symbol = TFT_pathways[["E2F1_Q6"]])
+E2F4DP1_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F4DP1_01"]])
+SGCGSSAAA_E2F1DP2_01 <- data.frame(MGI_Symbol = TFT_pathways[["SGCGSSAAA_E2F1DP2_01"]])
+E2F_Q6_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F_Q6_01"]])
+E2F_Q3 <- data.frame(MGI_Symbol = TFT_pathways[["E2F_Q3"]])
+E2F1DP1RB_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F1DP1RB_01"]])
+E2F_Q4_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F_Q4_01"]])
+E2F_Q3_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F_Q3_01"]])
+E2F1_Q4_01 <- data.frame(MGI_Symbol = TFT_pathways[["E2F1_Q4_01"]])
+E2F_03 <- data.frame(MGI_Symbol = TFT_pathways[["E2F_03"]])
+GTF2A2_TARGET_GENES <- data.frame(MGI_Symbol = TFT_pathways[["GTF2A2_TARGET_GENES"]])
+AP2GAMMA_01 <- data.frame(MGI_Symbol = TFT_pathways[["AP2GAMMA_01"]])
+CREBP1_Q2 <- data.frame(MGI_Symbol = TFT_pathways[["CREBP1_Q2"]])
+TAXCREB_01 <- data.frame(MGI_Symbol = TFT_pathways[["TAXCREB_01"]])
+ZFP3_TARGET_GENES <- data.frame(MGI_Symbol = TFT_pathways[["ZFP3_TARGET_GENES"]])
+AP2ALPHA_01 <- data.frame(MGI_Symbol = TFT_pathways[["AP2ALPHA_01"]])
+PPARGC1A_TARGET_GENES <- data.frame(MGI_Symbol = TFT_pathways[["PPARGC1A_TARGET_GENES"]])
+SRF_01 <- data.frame(MGI_Symbol = TFT_pathways[["SRF_01"]])
+TFT_padjs <- TFT_gsea %>% column_to_rownames(var = "pathway") %>% dplyr::select(padj)
+
+grDevices::pdf(file = paste0(output_dir, "/notsig_TFT_heatmaps_new.pdf"), width = 8, height = 10)
+
+ggplot(sig_TFT_currated, aes(x = reorder(pathway, NES), y = NES)) + 
+  geom_col(aes(fill = NES > 0)) + 
+  coord_flip() +
+  scale_fill_manual(values = c("TRUE" = "red3", "FALSE" = "blue2"), 
+                    name = "Enrichment", 
+                    labels = c("Downregulated", "Upregulated")) +
+  labs(x = "TF Target Pathway", 
+       y = "Normalized Enrichment Score (NES)",
+       title = "Significantly Enriched TF Target Pathways\n Tolerant + Treg Depletion vs Tolerant") +
+ analyzeRNA::global_theme()
+
+
+heatmapFromDF(paste(
+ "HSD17B8_TARGET_GENES",
+  paste("Adj. P value:", round(TFT_padjs["HSD17B8_TARGET_GENES", "padj"], 3)),
+  sep = "\n"),
+              genelist = HSD17B8_TARGET_GENES,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F_Q4",
+  paste("Adj. P value:", round(TFT_padjs["E2F_Q4", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F_Q4,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F1DP1_01",
+  paste("Adj. P value:", round(TFT_padjs["E2F1DP1_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F1DP1_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F1DP2_01",
+  paste("Adj. P value:", round(TFT_padjs["E2F1DP2_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F1DP2_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F4DP2_01",
+  paste("Adj. P value:", round(TFT_padjs["E2F4DP2_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F4DP2_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F_02",
+  paste("Adj. P value:", round(TFT_padjs["E2F_02", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F_02,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F1_Q6",
+  paste("Adj. P value:", round(TFT_padjs["E2F1_Q6", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F1_Q6,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F4DP1_01",
+  paste("Adj. P value:", round(TFT_padjs["E2F4DP1_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F4DP1_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "SGCGSSAAA_E2F1DP2_01",
+  paste("Adj. P value:", round(TFT_padjs["SGCGSSAAA_E2F1DP2_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = SGCGSSAAA_E2F1DP2_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F_Q6_01",
+  paste("Adj. P value:", round(TFT_padjs["E2F_Q6_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F_Q6_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F_Q3",
+  paste("Adj. P value:", round(TFT_padjs["E2F_Q3", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F_Q3,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F1DP1RB_01",
+  paste("Adj. P value:", round(TFT_padjs["E2F1DP1RB_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F1DP1RB_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "E2F_Q4_01",
+  paste("Adj. P value:", round(TFT_padjs["E2F_Q4_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = E2F_Q4_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "GTF2A2_TARGET_GENES",
+  paste("Adj. P value:", round(TFT_padjs["GTF2A2_TARGET_GENES", "padj"], 3)),
+  sep = "\n"),
+              genelist = GTF2A2_TARGET_GENES,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "AP2GAMMA_01",
+  paste("Adj. P value:", round(TFT_padjs["AP2GAMMA_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = AP2GAMMA_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "CREBP1_Q2",
+  paste("Adj. P value:", round(TFT_padjs["CREBP1_Q2", "padj"], 3)),
+  sep = "\n"),
+              genelist = CREBP1_Q2,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "TAXCREB_01",
+  paste("Adj. P value:", round(TFT_padjs["TAXCREB_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = TAXCREB_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "ZFP3_TARGET_GENES",
+  paste("Adj. P value:", round(TFT_padjs["ZFP3_TARGET_GENES", "padj"], 3)),
+  sep = "\n"),
+              genelist = ZFP3_TARGET_GENES,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "AP2ALPHA_01",
+  paste("Adj. P value:", round(TFT_padjs["AP2ALPHA_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = AP2ALPHA_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "PPARGC1A_TARGET_GENES",
+  paste("Adj. P value:", round(TFT_padjs["PPARGC1A_TARGET_GENES", "padj"], 3)),
+  sep = "\n"),
+              genelist = PPARGC1A_TARGET_GENES,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+heatmapFromDF(paste(
+ "SRF_01",
+  paste("Adj. P value:", round(TFT_padjs["SRF_01", "padj"], 3)),
+  sep = "\n"),
+              genelist = SRF_01,
+              counts_df = sig_rlog_rejTolTregDepl,
+              met = meta_rejTolTregDepl,
+              annocolors = anno_colors_rejTolTregDepl,
+              gaps = c(4, 7),
+              height = 6, colorscale = c("blue3", "white", "red2"))
+
+grDevices::dev.off()
+
+
+
+
+# msigds <- msigdbr(species = "Mus musculus", db_species = "MM", collection = "M5", subcollection = "GO:BP")
+# 
+# pathways_bp <- split(x = msigds$gene_symbol, f = msigds$gs_name)
+# toltreg <- dplyr::filter(TregDepl_vs_Tolerant, MGI_Symbol != "")
+# toltreg_ranks <- toltreg$stat
+# names(toltreg_ranks) <- toltreg$MGI_Symbol
+# toltreg_ranks <- na.omit(toltreg_ranks)
+# toltreg_ranks <- sort(toltreg_ranks, decreasing = TRUE)
+# 
+# bpgsea <- fgsea(pathways = pathways_bp,
+#                 stats = toltreg_ranks)
+# 
+# sigbpgsea <- bpgsea %>% filter(padj <= 0.05)
+# 
+# bp_collapse <- collapsePathways(fgseaRes = sigbpgsea,
+#                                 pathways = pathways_bp, 
+#                                 stats = toltreg_ranks, pval.threshold = 0.05)
+# collapsed_gseares <- bpgsea[pathway %in% bp_collapse$mainPathways]
+# filt_collapse <- collapsed_gseares %>% dplyr::slice(c(2:3, 10, 15, 18, 19,23, 26, 30:33))
+# sig_filt <- sigbpgsea %>%  dplyr::slice(c(2, 7, 14, 17, 19, 33, 35, 56, 73:75))
+# grDevices::pdf(file = paste0(output_dir, "/gobp.pdf"), width = 9, height = 5)
+
+
+
+# ggplot(dplyr::filter(sig_filt, NES > 0), aes(x = reorder(pathway, NES), y = NES)) + 
+#   geom_col(aes(fill = NES > 0)) + 
+#   coord_flip() +
+#   scale_fill_manual(values = c("TRUE" = "#2F1818", "FALSE" = "blue2")) +
+#   labs(x = "GO Pathway (Biological Processes)", 
+#        y = "Normalized Enrichment Score (NES)",
+#        title = "Significantly Upregulated GO Pathways\n Tolerant + Treg Depletion vs Tolerant") +
+#  analyzeRNA::global_theme()
+# grDevices::dev.off()
+
+```
+
+```{r set GSVA genelists}
+##Hallmark pathways
+gsva_gene_sets_hallmark <- msigdbr::msigdbr(species = "Mus musculus", collection = "H")
+
+##Curated gene sets - canonical pathways
+gsva_gene_sets_cp <- msigdbr::msigdbr(species = "Mus musculus", collection = "C2", subcollection = "CP")
+
+##Regulatory target gene sets - GTRD
+gsva_gene_sets_tft <- msigdbr::msigdbr(species = "Mus musculus", collection = "C3", subcollection = "TFT:GTRD")
+
+##Gene ontology (GO) pathways - BP
+gsva_gene_sets_goBP <- msigdbr::msigdbr(species = "Mus musculus", collection = "C5", subcollection = "BP")
+
+##Gene ontology (GO) pathways - MF
+gsva_gene_sets_goMF <- msigdbr::msigdbr(species = "Mus musculus", collection = "C5", subcollection = "MF")
+
+##Immune signature pathways
+gsva_gene_sets_immune <- msigdbr::msigdbr(species = "Mus musculus", collection = "C7")
+```
+
+```{r run GSVA}
+##change this to whatever gene set you want to run
+gsva_gene_sets <- gsva_gene_sets_hallmark
+
+gsva_list <- split(
+  gsva_gene_sets$ensembl_gene, # The genes we want split into pathways
+  gsva_gene_sets$gs_name # The pathways made as the higher levels of the list
+)
+
+#test <- do.call(rbind, gsva_list)
+
+keytypes(org.Mm.eg.db)
+
+rlog_df_gsva <- rownames_to_column(sig_rlog_rejTolTregDepl, var = "ensembl_id")
+rlog_df_gsva <- rlog_df_gsva[-c(2:3)]
+
+# First let's create a mapped data frame we can join to the gene expression values
+mapped_df <- data.frame(
+  "ensembl_gene" = mapIds(
+    # Replace with annotation package for the organism relevant to your data
+    org.Mm.eg.db,
+    keys = rlog_df_gsva$ensembl_id,
+    # Replace with the type of gene identifiers in your data
+    keytype = "ENSEMBL",
+    # Replace with the type of gene identifiers you would like to map to
+    column = "ENSEMBL",
+    # This will keep only the first mapped value for each Ensembl ID
+    multiVals = "first"
+  )
+) %>%
+  # If an Ensembl gene identifier doesn't map to a Entrez gene identifier,
+  # drop that from the data frame
+  dplyr::filter(!is.na(ensembl_gene)) %>%
+  # Make an `Ensembl` column to store the row names
+  tibble::rownames_to_column("Ensembl") %>%
+  # Now let's join the rest of the expression data
+  dplyr::inner_join(rlog_df_gsva, by = c("Ensembl" = "ensembl_id"))
+
+mapped_df <-dplyr::select(mapped_df, -c(1))
+
+# First let's determine the gene means
+gene_means <- rowMeans(mapped_df %>% dplyr::select(-ensembl_gene))
+
+# Let's add this as a column in our `mapped_df`.
+mapped_df <- mapped_df %>%
+  # Add gene_means as a column called gene_means
+  dplyr::mutate(gene_means) %>%
+  # Reorder the columns so `gene_means` column is upfront
+  dplyr::select(ensembl_gene, gene_means, dplyr::everything())
+
+filtered_mapped_df <- mapped_df %>%
+  # Sort so that the highest mean expression values are at the top
+  dplyr::arrange(dplyr::desc(gene_means)) %>%
+  # Filter out the duplicated rows using `dplyr::distinct()`
+  dplyr::distinct(ensembl_gene, .keep_all = TRUE)
+
+sum(duplicated(filtered_mapped_df$ensembl_gene))
+
+filtered_mapped_matrix <- filtered_mapped_df %>%
+  # GSVA can't the Ensembl IDs so we should drop this column as well as the means
+  dplyr::select(-gene_means) %>%
+  # We need to store our gene identifiers as row names
+  tibble::column_to_rownames("ensembl_gene") %>%
+  # Now we can convert our object into a matrix
+  as.matrix()
+
+# gsvaParam <- gsvaParam(
+#   filtered_mapped_matrix,
+#   gsva_list,
+#   assay = NA_character_,
+#   annotation = NULL,
+#   minSize = 25,
+#   maxSize = Inf,
+#   kcdf = c("Gaussian"),
+#   tau = 1,
+#   maxDiff = TRUE,
+#   absRanking = TRUE,
+#   sparse = FALSE,
+# )
+
+gsvaParam <-plageParam(
+  filtered_mapped_matrix,
+  gsva_list,
+  assay = NA_character_,
+  annotation = NULL,
+  minSize = 20,
+  maxSize = Inf
+)
+
+gsva_results <- gsva(
+  gsvaParam,
+  # Don't print out the progress bar
+  verbose = FALSE
+)
+
+gsva_results_df <- as.data.frame(gsva_results)
+
+# gsva_results_50 <- dplyr::slice_sample(gsva_results_df, n = 50, replace = FALSE)
+
+meta_gsva <- rownames_to_column(meta_rejTolTregDepl, var = "refinebio_accession_code")
+
+meta_gsva <- setNames(meta_gsva, c("refinebio_accession_code", "Groups"))
+
+annot_df <- meta_gsva #%>% dplyr::select(refinebio_title)
+
+annot_df <- annot_df %>%
+  # pheatmap will want our sample names that match our data to
+  tibble::column_to_rownames("refinebio_accession_code")
+
+group_df = data.frame(Groups=as.factor(rep(c("Rejecting", "Tolerant", "Treg_Depletion"), c(4,3,5))))
+
+ann_colors = list(
+  Groups = c(Rejecting ="blue2", `Tolerant + Treg Depletion` ="orange2", Tolerant = "green4"))
+
+pathway_heatmap <- pheatmap::pheatmap(gsva_results,
+  annotation_col = annot_df, # Add metadata labels!
+  annotation_colors = ann_colors,
+  show_colnames = FALSE, # Don't show sample labels
+  fontsize_row = 8, # Shrink the pathway labels a tad
+  cluster_cols = FALSE,
+  gaps_col = c(4, 7),
+  border_color = NA,
+  scale = "row",
+  main = "Significantly Enriched Hallmark Pathways \nGene Set Variation Analysis"
+  )
+
+ggsave(path = output_dir, filename = "gsva_hallmark_heatmap.pdf", plot = pathway_heatmap, height = 3, width = 8)
+```
+
+## Heatmaps
+
+This code chunk will create a heatmap of the most significantly changed genes across all samples and their expression in each sample.This visualization can easily show the effects of treatments on different genes.
+It also will cluster genes.
+These functions require the rlog_df and need it to include mgi symbol and description but no other annotations so remove any others first.
+
+### Preparing gene sets for plotting
+
+Using GSEA you can download relevant gene sets from the GO website as a list of just the MGI symbol.
+Save them as a .CSV file in your working directory.
+If you want to plot genes from a few different GO pathways that are closely related (i.e. B cell mediated immunity and Immunoglobulin mediated immune response) you can download as many as you want and then combine them using `consolidateGenelists()`.
+this will return one dataframe that has all of the unqiue genes from all of your inputted CSVs.
+You can also take the top x number of significantly changed genes in some comparison and then plot expression across all the groups for those.
+
+### Heatmaps
+
+```{r heatmap_from_csv, eval=TRUE, fig.height=6.75, fig.width=4.5}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/heatmaps.pdf"), width = 4.5, height = 6.75)
+
+# IL2 <- read.csv(paste(genelist_dir, "all_IL2_related.csv", sep = "/"), header = F)
+# activation <- read.csv(paste(genelist_dir, "tcell_activation.csv", sep = "/"), header = F)
+
+# make a heatmap from genes saved in a CSV
+analyzeRNA::heatmapFromCSV(
+  plottitle = paste("IL-2/STAT5 Pathway", "Differentially Expressed in Treg Depletion", sep = "\n"),
+  fname = paste(genelist_dir, "all_IL2_related.csv", sep = "/"),
+  met = meta_rejTolTregDepl,
+  counts_df = sig_rlog_rejTolTregDepl,
+  annocolors = anno_colors_rejTolTregDepl,
+  clusterRows = TRUE, # defaults to TRUE
+  gaps = c(4, 7), # defaults to c(); insert gap this many col in, nice for separating groups
+  height = 7, colorscale = c("blue3", "white", "red2")
+)
+
+analyzeRNA::heatmapFromCSV(
+  plottitle = paste("T cell Activation", "Differentially Expressed in Treg Depletion", sep = "\n"),
+  fname = paste(genelist_dir, "tcell_activation.csv", sep = "/"),
+  met = meta_rejTolTregDepl,
+  counts_df = sig_rlog_rejTolTregDepl,
+  annocolors = anno_colors_rejTolTregDepl,
+  clusterRows = TRUE, # defaults to TRUE
+  gaps = c(4, 7), # defaults to c(); insert gap this many col in, nice for separating groups
+  height = 7, colorscale = c("blue3", "white", "red2")
+)
+
+analyzeRNA::heatmapFromCSV(
+  plottitle = paste("Small Molecule Metabolic Process","Differentially Expressed in Treg Depletion",  sep = "\n"),
+  fname = paste(genelist_dir, "GO_0044281_small_molecule_metabolic_process.csv", sep = "/"),
+  met = meta_rejTolTregDepl,
+  counts_df = sig_rlog_rejTolTregDepl2,
+  annocolors = anno_colors_rejTolTregDepl,
+  clusterRows = TRUE, # defaults to TRUE
+  gaps = c(4, 7), # defaults to c(); insert gap this many col in, nice for separating groups
+  height = 7, colorscale = c("blue3", "white", "red2")
+)
+
+analyzeRNA::heatmapFromCSV(
+  plottitle = paste("Small Molecule Metabolic Process","Differentially Expressed in Treg Depletion",  sep = "\n"),
+  fname = paste(genelist_dir, "tnfnfkb.csv", sep = "/"),
+  met = meta_rejTolTregDepl,
+  counts_df = sig_rlog_rejTolTregDepl2,
+  annocolors = anno_colors_rejTolTregDepl,
+  clusterRows = TRUE, # defaults to TRUE
+  gaps = c(4, 7), # defaults to c(); insert gap this many col in, nice for separating groups
+  height = 7, colorscale = c("blue3", "white", "red2")
+)
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
+
+### Heatmap from GO pathways
+
+```{r go_grouping_heatmaps, fig.height=15, fig.width=5}
+# if you *don't* want the images exported to pdf, comment the line below and the final line of the chunk out. You can change the size of the images if you'd like
+grDevices::pdf(file = paste0(output_dir, "/lymphocyteactivation.pdf"), height = 8, width = 5)
+
+go_groups3 <- analyzeRNA::goGrouping(TregDepl_vs_Tolerant,ontol = "BP", pval_cutoff = 0.01, l2fc_cutoff = 0.6, lvl = 3)
+
+go_groups4 <- analyzeRNA::goGrouping(TregDepl_vs_Tolerant, ontol = "BP", pval_cutoff = 0.01, l2fc_cutoff = 0.6, lvl = 4)
+
+go_groups5 <- analyzeRNA::goGrouping(TregDepl_vs_Tolerant, ontol = "BP", pval_cutoff = 0.01, l2fc_cutoff = 1, lvl = 5)
+
+# get the genes in any of these go groups by the row number.
+
+immune_response <- analyzeRNA::genelistFromGOGroup(go_groups3, 36)
+cell_activation <- analyzeRNA::genelistFromGOGroup(go_groups3, 44)
+metabolism <- analyzeRNA::genelistFromGOGroup(go_groups5, 9)
+
+lymphocyte_activation <- analyzeRNA::genelistFromGOGroup(go_groups5, 77)
+# analyzeRNA::heatmapFromDF(paste("Immune Response", "Differentially Expressed in Treg Depletion", sep = "\n"),
+#                           immune_response, meta_rejTolTregDepl, sig_rlog_rejTolTregDepl, anno_colors_rejTolTregDepl,
+#                           gaps = c(4, 7), height = 5, colorscale = c("blue3", "white", "red2"))
+
+analyzeRNA::heatmapFromDF(paste("Lymphocyte Activation", "Differentially Expressed in Treg Depletion", sep = "\n"),
+                          lymphocyte_activation, meta_rejTolTregDepl, superfilter_sig_rlogdf, anno_colors_rejTolTregDepl,
+                          gaps = c(4, 7), height = 8, colorscale = c("blue3", "white", "red2"))
+
+analyzeRNA::heatmapFromDF(paste("Regulation of Metabolic Processes", "Differentially Expressed in Treg Depletion", sep = "\n"),
+                          analyzeRNA::genelistFromGOGroup(go_groups4, 7), meta_rejTolTregDepl, superfilter_sig_rlogdf, anno_colors_rejTolTregDepl,
+                          gaps = c(4, 7), height = 6, colorscale = c("blue3", "white", "red2"))
+
+# comment out if you don't want to export images
+grDevices::dev.off()
+```
